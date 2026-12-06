@@ -17,6 +17,8 @@ O histórico pode ser editado na tela de cada veículo. O aviso aparece no aplic
 
 ## Android e compilação
 
+[Baixar o APK de teste](downloads/garagem-em-dia.apk).
+
 O APK exige Android 8.0 ou superior. Para compilar, use JDK 17 ou superior, plataforma Android 35 e Build Tools 35.0.0. O script requer Bash e zip.
 
 Defina `ANDROID_SDK_ROOT` ou `ANDROID_HOME`, `APK_KEYSTORE`, `APK_KEY_ALIAS` e `APK_STORE_PASSWORD` no ambiente e execute:
