@@ -4,12 +4,14 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Build;
 import android.provider.Settings;
@@ -21,6 +23,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -36,6 +39,7 @@ import java.util.List;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
+    static final String SHOW_UPDATES = "showUpdates";
     private static final int DARK = 0xff123f35;
     private static final int GREEN = 0xff116952;
     private static final int INK = 0xff182c26;
@@ -87,6 +91,10 @@ public class MainActivity extends Activity {
         }
         GarageJobService.checkMaintenance(this, vehicles);
         GarageJobService.showUpdate(this);
+        if (getIntent().getBooleanExtra(SHOW_UPDATES, false)) {
+            getIntent().removeExtra(SHOW_UPDATES);
+            showUpdateSettings();
+        }
     }
 
     @Override
@@ -109,6 +117,67 @@ public class MainActivity extends Activity {
         }
         startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
             .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+    }
+
+    private void showUpdateSettings() {
+        LinearLayout form = fields();
+        label(form, "Versão instalada " + UpdateDownloads.installedVersion(this), 15, MUTED, false);
+        Switch automatic = new Switch(this);
+        automatic.setText("Atualização automática");
+        automatic.setTextColor(INK);
+        automatic.setTextSize(17);
+        automatic.setMinHeight(dp(48));
+        automatic.setChecked(UpdateDownloads.automatic(this));
+        automatic.setOnCheckedChangeListener((view, enabled) -> UpdateDownloads.setAutomatic(this, enabled));
+        form.addView(automatic, new LinearLayout.LayoutParams(-1, -2));
+        label(form, "Baixa novas versões automaticamente. Você confirma a instalação no Android.", 14, MUTED, false);
+        TextView status = label(form, "", 14, MUTED, false);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Atualizações do app")
+            .setView(form).setNegativeButton("Fechar", null).create();
+        button(form, "Verificar agora", true, () -> {
+            status.setText("Verificando no GitHub…");
+            GarageJobService.checkNow(this, version -> {
+                if (!dialog.isShowing() || isFinishing() || isDestroyed()) return;
+                if (version == null) {
+                    status.setText("Não foi possível verificar agora. Confira a internet e tente novamente.");
+                } else if (!GarageJobService.isNewer(version, UpdateDownloads.installedVersion(this))) {
+                    status.setText("Você está com a versão mais recente.");
+                } else {
+                    status.setText("Versão " + version.replaceFirst("^v", "") + " disponível.");
+                    if (!UpdateDownloads.automatic(this)) {
+                        new AlertDialog.Builder(this).setMessage("Baixar a nova versão do Garagem em Dia?")
+                            .setNegativeButton("Agora não", null)
+                            .setPositiveButton("Baixar", (prompt, which) -> status.setText(
+                                UpdateDownloads.enqueue(this, version) ? "Download solicitado. Aguarde e toque em Instalar APK baixado."
+                                    : "Não foi possível iniciar o download. Tente pelo GitHub."))
+                            .show();
+                    }
+                }
+            });
+        });
+        button(form, "Instalar APK baixado", false, () -> installDownloadedUpdate(status));
+        button(form, "Ver versões no GitHub", false, () -> startActivity(GarageJobService.releaseIntent()));
+        dialog.show();
+    }
+
+    private void installDownloadedUpdate(TextView status) {
+        Uri apk = UpdateDownloads.completedApk(this);
+        if (apk == null) {
+            status.setText("Nenhum APK novo pronto para instalar. Verifique se o download terminou.");
+            return;
+        }
+        try {
+            if (!getPackageManager().canRequestPackageInstalls()) {
+                status.setText("Permita a instalação por esta fonte, volte e toque em Instalar APK baixado.");
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + getPackageName())));
+                return;
+            }
+            startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(apk, UpdateDownloads.APK_MIME)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        } catch (ActivityNotFoundException | SecurityException error) {
+            status.setText("O Android não conseguiu abrir o instalador. Baixe o APK pela página do GitHub.");
+        }
     }
 
     @Override
@@ -195,7 +264,7 @@ public class MainActivity extends Activity {
         label(hero, "Manutenções e próximos vencimentos", 16, 0xffdeefe8, false);
         button(content, "Cadastrar veículo", true, () -> vehicleForm(null));
         button(content, "Configurar notificações", false, this::configureNotifications);
-        button(content, "Ver versões no GitHub", false, () -> startActivity(GarageJobService.releaseIntent()));
+        button(content, "Atualizações do app", false, this::showUpdateSettings);
         if (vehicles.length() == 0) {
             LinearLayout empty = panel(content, Color.WHITE);
             label(empty, "Sua garagem está vazia", 19, INK, true);

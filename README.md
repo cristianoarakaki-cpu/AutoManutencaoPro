@@ -23,9 +23,11 @@ O app verifica os vencimentos quando é aberto, após salvar alterações e peri
 
 ## Atualizações pelo GitHub
 
-Com internet, o app consulta automaticamente a última release estável do repositório ao ser aberto e periodicamente em segundo plano. Ao detectar uma versão superior à instalada, envia uma notificação com acesso à página da release. A tela inicial também oferece **Ver versões no GitHub**.
+Na tela inicial, abra **Atualizações do app**. Ative **Atualização automática** para baixar um novo APK em segundo plano quando o app encontrar uma versão estável mais recente. A opção começa desativada, e a checagem de versões continua disponível mesmo com ela desligada.
 
-O Android pede que o usuário instale a atualização pelo APK baixado da release. Em instalações feitas pelo navegador, pode ser necessário permitir a instalação de apps dessa fonte. Instalar por cima da versão anterior, com o mesmo certificado e pacote, mantém a garagem e o histórico. A primeira instalação da versão 1.1.0 é manual para quem tem a 1.0.0.
+Toque em **Verificar agora** para consultar o GitHub imediatamente. Quando houver um APK pronto, toque em **Instalar APK baixado**. O Android pode pedir permissão para instalar apps dessa fonte e sempre solicita confirmação no instalador. **Ver versões no GitHub** abre a página de download manual.
+
+Instalar por cima da versão anterior, com o mesmo certificado e pacote, mantém a garagem e o histórico. Para obter essa opção a partir de uma versão anterior à 1.2.0, faça a primeira atualização pelo APK da release.
 
 ## Android e compilação
 

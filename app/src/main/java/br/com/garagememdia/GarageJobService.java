@@ -12,7 +12,6 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -39,7 +38,7 @@ import java.util.concurrent.TimeUnit;
 import javax.net.ssl.HttpsURLConnection;
 
 public class GarageJobService extends JobService {
-    private static final String REPOSITORY = "cristianoarakaki-cpu/AutoManutencaoPro";
+    static final String REPOSITORY = "cristianoarakaki-cpu/AutoManutencaoPro";
     private static final String MAINTENANCE = "manutencoes";
     private static final String UPDATES = "atualizacoes";
     private static final int MAINTENANCE_JOB = 101;
@@ -53,7 +52,7 @@ public class GarageJobService extends JobService {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final java.util.Map<JobParameters, Future<?>> tasks = new java.util.HashMap<>();
 
-    private static SharedPreferences state(Context context) {
+    static SharedPreferences state(Context context) {
         return context.getSharedPreferences("notices", MODE_PRIVATE);
     }
 
@@ -97,19 +96,11 @@ public class GarageJobService extends JobService {
             return false;
         }
         tasks.put(params, NETWORK.submit(() -> {
-            String version = null;
-            try {
-                version = fetchVersion();
-            } catch (IOException | JSONException error) {
-                Log.w("GaragemEmDia", "Consulta de versão indisponível", error);
-            }
-            String result = version;
+            String result = checkRelease();
             main.post(() -> {
                 if (tasks.remove(params) == null) return;
                 if (result != null) {
-                    state(this).edit().putString("latestVersion", result)
-                        .putLong("lastReleaseCheck", System.currentTimeMillis()).apply();
-                    showUpdate(this);
+                    saveReleaseResult(this, result);
                 }
                 jobFinished(params, false);
             });
@@ -122,6 +113,36 @@ public class GarageJobService extends JobService {
         Future<?> task = tasks.remove(params);
         if (task != null) task.cancel(true);
         return true;
+    }
+
+    interface ReleaseCallback {
+        void onResult(String version);
+    }
+
+    static void checkNow(Context context, ReleaseCallback callback) {
+        Context application = context.getApplicationContext();
+        NETWORK.execute(() -> {
+            String result = checkRelease();
+            new Handler(Looper.getMainLooper()).post(() -> {
+                if (result != null) saveReleaseResult(application, result);
+                callback.onResult(result);
+            });
+        });
+    }
+
+    private static String checkRelease() {
+        try {
+            return fetchVersion();
+        } catch (IOException | JSONException error) {
+            Log.w("GaragemEmDia", "Consulta de versão indisponível", error);
+            return null;
+        }
+    }
+
+    private static void saveReleaseResult(Context context, String version) {
+        state(context).edit().putString("latestVersion", version)
+            .putLong("lastReleaseCheck", System.currentTimeMillis()).apply();
+        showUpdate(context);
     }
 
     private static String fetchVersion() throws IOException, JSONException {
@@ -152,7 +173,7 @@ public class GarageJobService extends JobService {
         }
     }
 
-    private static boolean validVersion(String version) {
+    static boolean validVersion(String version) {
         return version != null && version.matches("v?[0-9]{1,9}\\.[0-9]{1,9}\\.[0-9]{1,9}");
     }
 
@@ -195,22 +216,20 @@ public class GarageJobService extends JobService {
     static void showUpdate(Context context) {
         SharedPreferences prefs = state(context);
         String candidate = prefs.getString("latestVersion", "");
-        String installed;
-        try {
-            installed = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
-        } catch (PackageManager.NameNotFoundException error) {
-            return;
-        }
+        String installed = UpdateDownloads.installedVersion(context);
         NotificationManager manager = notifications(context);
         if (!isNewer(candidate, installed)) {
             manager.cancel(UPDATE_NOTICE);
+            UpdateDownloads.removeIfObsolete(context);
             return;
         }
+        if (UpdateDownloads.automatic(context)) UpdateDownloads.enqueue(context, candidate);
         if (candidate.equals(prefs.getString("notifiedVersion", ""))
             || !canNotify(manager, UPDATES)) return;
-        manager.notify(UPDATE_NOTICE, notice(context, UPDATES, UPDATE_NOTICE, releaseIntent())
+        manager.notify(UPDATE_NOTICE, notice(context, UPDATES, UPDATE_NOTICE, new Intent(context, MainActivity.class)
+                .putExtra(MainActivity.SHOW_UPDATES, true))
             .setContentTitle("Nova versão do Garagem em Dia")
-            .setContentText("Versão " + candidate.replaceFirst("^v", "") + " disponível. Toque para baixar.")
+            .setContentText("Versão " + candidate.replaceFirst("^v", "") + " disponível. Toque para ver a atualização.")
             .build());
         prefs.edit().putString("notifiedVersion", candidate).apply();
     }
