@@ -12,11 +12,11 @@ android_jar="${ANDROID_PLATFORM_JAR:-$sdk/platforms/android-35/android.jar}"
 export APK_STORE_PASSWORD
 export APK_KEY_PASSWORD="${APK_KEY_PASSWORD:-$APK_STORE_PASSWORD}"
 
-mkdir -p build/classes build/dex
+mkdir -p build/classes build/dex build/generated
 "$tools/aapt2" compile --dir app/src/main/res -o build/resources.zip
 "$tools/aapt2" link -I "$android_jar" --manifest app/src/main/AndroidManifest.xml \
-  -o build/resources.apk build/resources.zip
-mapfile -t sources < <(find app/src/main/java -name '*.java' -type f)
+  --java build/generated -o build/resources.apk build/resources.zip
+mapfile -t sources < <(find app/src/main/java build/generated -name '*.java' -type f)
 javac --release 8 -encoding UTF-8 -cp "$android_jar" -d build/classes "${sources[@]}"
 jar --create --file build/classes.jar -C build/classes .
 "$tools/d8" --min-api 26 --lib "$android_jar" --output build/dex build/classes.jar

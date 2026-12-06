@@ -1,0 +1,254 @@
+package br.com.garagememdia;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.job.JobInfo;
+import android.app.job.JobParameters;
+import android.app.job.JobScheduler;
+import android.app.job.JobService;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import javax.net.ssl.HttpsURLConnection;
+
+public class GarageJobService extends JobService {
+    private static final String REPOSITORY = "cristianoarakaki-cpu/AutoManutencaoPro";
+    private static final String MAINTENANCE = "manutencoes";
+    private static final String UPDATES = "atualizacoes";
+    private static final int MAINTENANCE_JOB = 101;
+    private static final int RELEASE_JOB = 102;
+    private static final int OPEN_JOB = 103;
+    private static final int MAINTENANCE_NOTICE = 201;
+    private static final int UPDATE_NOTICE = 202;
+    private static final long DAY = TimeUnit.DAYS.toMillis(1);
+    private static final long REFRESH_INTERVAL = TimeUnit.HOURS.toMillis(12);
+    private static final ExecutorService NETWORK = Executors.newSingleThreadExecutor();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final java.util.Map<JobParameters, Future<?>> tasks = new java.util.HashMap<>();
+
+    private static SharedPreferences state(Context context) {
+        return context.getSharedPreferences("notices", MODE_PRIVATE);
+    }
+
+    static void schedule(Context context) {
+        JobScheduler scheduler = context.getSystemService(JobScheduler.class);
+        ComponentName service = new ComponentName(context, GarageJobService.class);
+        if (scheduler.getPendingJob(MAINTENANCE_JOB) == null) {
+            scheduler.schedule(new JobInfo.Builder(MAINTENANCE_JOB, service)
+                .setPeriodic(DAY).setPersisted(true).build());
+        }
+        if (scheduler.getPendingJob(RELEASE_JOB) == null) {
+            scheduler.schedule(new JobInfo.Builder(RELEASE_JOB, service)
+                .setPeriodic(DAY).setPersisted(true)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
+        }
+        if (needsRefresh(state(context)) && scheduler.getPendingJob(OPEN_JOB) == null) {
+            scheduler.schedule(new JobInfo.Builder(OPEN_JOB, service)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
+        }
+    }
+
+    private static boolean needsRefresh(SharedPreferences prefs) {
+        long last = prefs.getLong("lastReleaseCheck", 0);
+        long elapsed = System.currentTimeMillis() - last;
+        return elapsed < 0 || elapsed >= REFRESH_INTERVAL;
+    }
+
+    @Override
+    public boolean onStartJob(JobParameters params) {
+        if (params.getJobId() == MAINTENANCE_JOB) {
+            String saved = getSharedPreferences("garage", MODE_PRIVATE).getString("vehicles", "[]");
+            try {
+                checkMaintenance(this, new JSONArray(saved));
+            } catch (JSONException error) {
+                Log.w("GaragemEmDia", "Falha ao ler a garagem para os avisos", error);
+            }
+            return false;
+        }
+        if (!needsRefresh(state(this))) {
+            showUpdate(this);
+            return false;
+        }
+        tasks.put(params, NETWORK.submit(() -> {
+            String version = null;
+            try {
+                version = fetchVersion();
+            } catch (IOException | JSONException error) {
+                Log.w("GaragemEmDia", "Consulta de versão indisponível", error);
+            }
+            String result = version;
+            main.post(() -> {
+                if (tasks.remove(params) == null) return;
+                if (result != null) {
+                    state(this).edit().putString("latestVersion", result)
+                        .putLong("lastReleaseCheck", System.currentTimeMillis()).apply();
+                    showUpdate(this);
+                }
+                jobFinished(params, false);
+            });
+        }));
+        return true;
+    }
+
+    @Override
+    public boolean onStopJob(JobParameters params) {
+        Future<?> task = tasks.remove(params);
+        if (task != null) task.cancel(true);
+        return true;
+    }
+
+    private static String fetchVersion() throws IOException, JSONException {
+        URL url = new URL("https://api.github.com/repos/" + REPOSITORY + "/releases/latest");
+        HttpsURLConnection connection = (HttpsURLConnection) url.openConnection();
+        connection.setConnectTimeout(7000);
+        connection.setReadTimeout(7000);
+        connection.setInstanceFollowRedirects(false);
+        connection.setRequestProperty("Accept", "application/vnd.github+json");
+        connection.setRequestProperty("User-Agent", "Garagem-em-Dia-Android");
+        try {
+            if (connection.getResponseCode() != 200) throw new IOException("GitHub indisponível");
+            StringBuilder body = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+                char[] buffer = new char[2048];
+                int read;
+                while ((read = reader.read(buffer)) != -1) {
+                    if (body.length() + read > 262144) throw new IOException("Resposta muito grande");
+                    body.append(buffer, 0, read);
+                }
+            }
+            String version = new JSONObject(body.toString()).getString("tag_name");
+            if (!validVersion(version)) throw new IOException("Tag de versão inválida");
+            return version;
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private static boolean validVersion(String version) {
+        return version != null && version.matches("v?[0-9]{1,9}\\.[0-9]{1,9}\\.[0-9]{1,9}");
+    }
+
+    static boolean isNewer(String candidate, String installed) {
+        if (!validVersion(candidate) || !validVersion(installed)) return false;
+        String[] left = candidate.replaceFirst("^v", "").split("\\.");
+        String[] right = installed.replaceFirst("^v", "").split("\\.");
+        for (int i = 0; i < left.length; i++) {
+            int comparison = Integer.compare(Integer.parseInt(left[i]), Integer.parseInt(right[i]));
+            if (comparison != 0) return comparison > 0;
+        }
+        return false;
+    }
+
+    static Intent releaseIntent() {
+        return new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/" + REPOSITORY + "/releases/latest"));
+    }
+
+    private static NotificationManager notifications(Context context) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        manager.createNotificationChannel(new NotificationChannel(
+            MAINTENANCE, "Lembretes de manutenção", NotificationManager.IMPORTANCE_DEFAULT));
+        manager.createNotificationChannel(new NotificationChannel(
+            UPDATES, "Novas versões", NotificationManager.IMPORTANCE_DEFAULT));
+        return manager;
+    }
+
+    private static boolean canNotify(NotificationManager manager, String channel) {
+        return manager.areNotificationsEnabled()
+            && manager.getNotificationChannel(channel).getImportance() != NotificationManager.IMPORTANCE_NONE;
+    }
+
+    private static Notification.Builder notice(Context context, String channel, int id, Intent destination) {
+        PendingIntent action = PendingIntent.getActivity(context, id, destination,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Builder(context, channel).setSmallIcon(R.drawable.ic_notification)
+            .setContentIntent(action).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE);
+    }
+
+    static void showUpdate(Context context) {
+        SharedPreferences prefs = state(context);
+        String candidate = prefs.getString("latestVersion", "");
+        String installed;
+        try {
+            installed = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException error) {
+            return;
+        }
+        NotificationManager manager = notifications(context);
+        if (!isNewer(candidate, installed)) {
+            manager.cancel(UPDATE_NOTICE);
+            return;
+        }
+        if (candidate.equals(prefs.getString("notifiedVersion", ""))
+            || !canNotify(manager, UPDATES)) return;
+        manager.notify(UPDATE_NOTICE, notice(context, UPDATES, UPDATE_NOTICE, releaseIntent())
+            .setContentTitle("Nova versão do Garagem em Dia")
+            .setContentText("Versão " + candidate.replaceFirst("^v", "") + " disponível. Toque para baixar.")
+            .build());
+        prefs.edit().putString("notifiedVersion", candidate).apply();
+    }
+
+    static void checkMaintenance(Context context, JSONArray vehicles) {
+        NotificationManager manager = notifications(context);
+        if (!canNotify(manager, MAINTENANCE)) return;
+        Set<String> active = new HashSet<>();
+        List<String> lines = new ArrayList<>();
+        for (int i = 0; i < vehicles.length(); i++) {
+            JSONObject vehicle = vehicles.optJSONObject(i);
+            if (vehicle == null) continue;
+            for (JSONObject service : MainActivity.currentSchedules(vehicle)) {
+                int level = MainActivity.severity(vehicle, service);
+                if (level == 0) continue;
+                active.add(new JSONArray().put(vehicle.optString("id", "existing:" + i))
+                    .put(service.optString("name")).put(service.optString("date"))
+                    .put(service.optString("nextDate")).put(service.optString("nextKm"))
+                    .put(level).toString());
+                String status = level == 2 ? "vencida" : "vence em breve";
+                lines.add(vehicle.optString("name") + " • " + service.optString("name") + " " + status);
+            }
+        }
+        SharedPreferences prefs = state(context);
+        Set<String> previous = prefs.getStringSet("activeMaintenance", java.util.Collections.emptySet());
+        if (active.isEmpty()) {
+            manager.cancel(MAINTENANCE_NOTICE);
+        } else if (!previous.containsAll(active)) {
+            Notification.InboxStyle details = new Notification.InboxStyle();
+            for (int i = 0; i < Math.min(lines.size(), 5); i++) details.addLine(lines.get(i));
+            String title = lines.size() == 1 ? "Lembrete de manutenção"
+                : lines.size() + " manutenções exigem atenção";
+            Intent destination = new Intent(context, MainActivity.class);
+            manager.notify(MAINTENANCE_NOTICE, notice(context, MAINTENANCE, MAINTENANCE_NOTICE, destination)
+                .setContentTitle(title).setContentText(lines.get(0)).setStyle(details).build());
+        } else if (!active.equals(previous)) {
+            manager.cancel(MAINTENANCE_NOTICE);
+        }
+        if (!active.equals(previous)) prefs.edit().putStringSet("activeMaintenance", active).apply();
+    }
+}

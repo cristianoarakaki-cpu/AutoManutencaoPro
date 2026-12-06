@@ -1,14 +1,18 @@
 package br.com.garagememdia;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.Build;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.View;
 import android.widget.ArrayAdapter;
@@ -56,12 +60,51 @@ public class MainActivity extends Activity {
         storage = getSharedPreferences("garage", MODE_PRIVATE);
         try {
             vehicles = new JSONArray(storage.getString("vehicles", "[]"));
+            boolean changed = false;
+            for (int i = 0; i < vehicles.length(); i++) {
+                JSONObject item = vehicles.getJSONObject(i);
+                if (!item.has("id")) {
+                    item.put("id", java.util.UUID.randomUUID().toString());
+                    changed = true;
+                }
+            }
+            if (changed) storage.edit().putString("vehicles", vehicles.toString()).apply();
         } catch (JSONException error) {
             throw new IllegalStateException("Dados da garagem inválidos", error);
         }
         int index = saved == null ? -1 : saved.getInt("vehicle", -1);
         selected = vehicles.optJSONObject(index);
         render();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        GarageJobService.schedule(this);
+        GarageJobService.checkMaintenance(this, vehicles);
+        GarageJobService.showUpdate(this);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request == 1) {
+            GarageJobService.checkMaintenance(this, vehicles);
+            GarageJobService.showUpdate(this);
+        }
+    }
+
+    private void configureNotifications() {
+        if (Build.VERSION.SDK_INT >= 33
+            && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            && (!storage.getBoolean("askedNotifications", false)
+                || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) {
+            storage.edit().putBoolean("askedNotifications", true).apply();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+            return;
+        }
+        startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
     }
 
     @Override
@@ -147,6 +190,8 @@ public class MainActivity extends Activity {
         label(hero, "Meus veículos", 32, Color.WHITE, true);
         label(hero, "Manutenções e próximos vencimentos", 16, 0xffdeefe8, false);
         button(content, "Cadastrar veículo", true, () -> vehicleForm(null));
+        button(content, "Configurar notificações", false, this::configureNotifications);
+        button(content, "Ver versões no GitHub", false, () -> startActivity(GarageJobService.releaseIntent()));
         if (vehicles.length() == 0) {
             LinearLayout empty = panel(content, Color.WHITE);
             label(empty, "Sua garagem está vazia", 19, INK, true);
@@ -223,7 +268,7 @@ public class MainActivity extends Activity {
         return String.format(BR, "%,d km", value);
     }
 
-    private List<JSONObject> sortedServices(JSONObject item) {
+    private static List<JSONObject> sortedServices(JSONObject item) {
         JSONArray records = item.optJSONArray("records");
         List<JSONObject> result = new ArrayList<>();
         for (int i = records.length() - 1; i >= 0; i--) result.add(records.optJSONObject(i));
@@ -232,7 +277,7 @@ public class MainActivity extends Activity {
         return result;
     }
 
-    private List<JSONObject> currentSchedules(JSONObject item) {
+    static List<JSONObject> currentSchedules(JSONObject item) {
         List<JSONObject> result = new ArrayList<>();
         List<String> seen = new ArrayList<>();
         for (JSONObject service : sortedServices(item)) {
@@ -244,7 +289,7 @@ public class MainActivity extends Activity {
         return result;
     }
 
-    private int severity(JSONObject item, JSONObject service) {
+    static int severity(JSONObject item, JSONObject service) {
         long remaining = service.has("nextKm")
             ? service.optLong("nextKm") - item.optLong("odometer") : Long.MAX_VALUE;
         LocalDate today = LocalDate.now();
@@ -297,6 +342,7 @@ public class MainActivity extends Activity {
 
     private void persist() {
         storage.edit().putString("vehicles", vehicles.toString()).apply();
+        GarageJobService.checkMaintenance(this, vehicles);
         render();
     }
 
@@ -398,6 +444,7 @@ public class MainActivity extends Activity {
             item.put("odometer", mileage);
             if (existing == null) {
                 item.put("records", new JSONArray());
+                item.put("id", java.util.UUID.randomUUID().toString());
                 vehicles.put(item);
             }
             selected = item;

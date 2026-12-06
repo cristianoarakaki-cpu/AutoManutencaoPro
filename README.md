@@ -13,7 +13,19 @@ Aplicativo Android em português para controlar manutenções de carros, caminh�
 3. Informe a próxima data, a próxima quilometragem ou ambas, de acordo com o plano de manutenção do veículo.
 4. Atualize a quilometragem do veículo para acompanhar os vencimentos por uso. A tela sinaliza o serviço como próximo quando faltam até 30 dias ou 500 km. Com dois limites, vale o primeiro a ser atingido.
 
-O histórico pode ser editado na tela de cada veículo. O aviso aparece no aplicativo. O vencimento é calculado com base no último registro de cada serviço, por data e quilometragem.
+O histórico pode ser editado na tela de cada veículo. O vencimento é calculado com base no último registro de cada serviço, por data e quilometragem.
+
+## Lembretes no celular
+
+Na tela inicial do app, toque em **Configurar notificações** e permita os avisos do Garagem em Dia. No Android 13 ou superior, a permissão precisa ser concedida antes de o app poder avisar. Nos ajustes do Android, os canais **Lembretes de manutenção** e **Novas versões** podem ser ligados ou desligados separadamente.
+
+O app verifica os vencimentos quando é aberto, após salvar alterações e periodicamente em segundo plano, em geral uma vez por dia. O Android pode adiar verificações em segundo plano. O aviso é enviado quando um serviço entra na faixa de até 30 dias ou 500 km, ou passa a estar vencido. O app usa a quilometragem cadastrada, que deve ser atualizada manualmente.
+
+## Atualizações pelo GitHub
+
+Com internet, o app consulta automaticamente a última release estável do repositório ao ser aberto e periodicamente em segundo plano. Ao detectar uma versão superior à instalada, envia uma notificação com acesso à página da release. A tela inicial também oferece **Ver versões no GitHub**.
+
+O Android pede que o usuário instale a atualização pelo APK baixado da release. Em instalações feitas pelo navegador, pode ser necessário permitir a instalação de apps dessa fonte. Instalar por cima da versão anterior, com o mesmo certificado e pacote, mantém a garagem e o histórico. A primeira instalação da versão 1.1.0 é manual para quem tem a 1.0.0.
 
 ## Android e compilação
 
