@@ -32,7 +32,7 @@ final class VehiclePhotos {
         void onComplete(boolean success);
     }
 
-    private static AtomicFile file(Context context, String id) {
+    static AtomicFile file(Context context, String id) {
         if (!id.matches("[a-f0-9-]{36}")) throw new IllegalArgumentException("Identificador de veículo inválido");
         return new AtomicFile(new File(context.getFilesDir(), "vehicle-" + id + ".jpg"));
     }

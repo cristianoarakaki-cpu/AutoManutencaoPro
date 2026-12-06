@@ -27,6 +27,14 @@ Na tela inicial do app, abra **Ajustes → Configurar notificações** e permita
 
 O app verifica os vencimentos quando é aberto, após salvar alterações e periodicamente em segundo plano, em geral uma vez por dia. O Android pode adiar verificações em segundo plano. O aviso é enviado quando um serviço entra na faixa de até 30 dias ou 500 km, ou passa a estar vencido. O app usa a quilometragem cadastrada, que deve ser atualizada manualmente.
 
+## Backup e restauração
+
+Em **Ajustes → Backup e restauração**, toque em **Exportar backup** e escolha onde salvar o ZIP. O arquivo contém veículos, fotos e histórico. Ao trocar de celular, abra **Restaurar backup**, selecione o ZIP e confirme. A restauração substitui os veículos e registros deste aparelho após validar o arquivo. As preferências de notificações e atualizações ficam no aparelho.
+
+## Manutenções recorrentes
+
+Em **Registrar manutenção**, informe um intervalo em meses, em quilômetros ou nos dois. O app calcula os limites a partir da data e do hodômetro do serviço registrado. No próximo registro do mesmo serviço para o mesmo veículo, deixe os intervalos em branco para reutilizar os últimos, ou informe **0** para desativar o intervalo correspondente. Um vencimento manual tem prioridade no registro em que for informado.
+
 ## Atualizações pelo GitHub
 
 Na tela inicial, abra **Ajustes → Atualizações do app**. Ative **Atualização automática** para baixar um novo APK em segundo plano quando o app encontrar uma versão estável mais recente. A opção começa desativada, e a checagem de versões continua disponível mesmo com ela desligada.

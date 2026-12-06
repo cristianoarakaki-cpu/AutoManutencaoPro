@@ -56,6 +56,8 @@ public class MainActivity extends Activity {
     private static final int AMBER = 0xff834416;
     private static final int RED = 0xff9c303a;
     private static final int PICK_PHOTO = 30;
+    private static final int EXPORT_BACKUP = 31;
+    private static final int IMPORT_BACKUP = 32;
     private static final Locale BR = Locale.forLanguageTag("pt-BR");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy", BR);
     private static final String[] TYPES = {"Carro", "Caminhão", "Moto", "Van", "Ônibus", "Outro"};
@@ -311,8 +313,11 @@ public class MainActivity extends Activity {
                 PopupMenu menu = new PopupMenu(this, anchor);
                 menu.getMenu().add(0, 1, 0, "Configurar notificações");
                 menu.getMenu().add(0, 2, 1, "Atualizações do app");
+                menu.getMenu().add(0, 3, 2, "Backup e restauração");
                 menu.setOnMenuItemClickListener(option -> {
-                    if (option.getItemId() == 1) configureNotifications(); else showUpdateSettings();
+                    if (option.getItemId() == 1) configureNotifications();
+                    else if (option.getItemId() == 2) showUpdateSettings();
+                    else showBackup();
                     return true;
                 });
                 menu.show();
@@ -479,7 +484,7 @@ public class MainActivity extends Activity {
         List<JSONObject> schedules = currentSchedules(item);
         schedules.sort(Comparator.comparingInt((JSONObject service) -> severity(item, service)).reversed()
             .thenComparing(service -> service.optString("nextDate").isEmpty()
-                ? LocalDate.MAX.toString() : service.optString("nextDate"))
+                ? LocalDate.MAX : LocalDate.parse(service.optString("nextDate")))
             .thenComparingLong(service -> service.optLong("nextKm", Long.MAX_VALUE)));
         if (schedules.isEmpty()) {
             label(panel(content, Color.WHITE), "Ao registrar um serviço, informe a próxima data ou quilometragem.", 15, MUTED, false);
@@ -540,9 +545,93 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void showBackup() {
+        LinearLayout form = fields();
+        label(form, "Salve os veículos, as fotos e o histórico em um arquivo ZIP.", 15, MUTED, false);
+        AlertDialog settings = new AlertDialog.Builder(this).setTitle("Backup e restauração")
+            .setView(form).setNegativeButton("Fechar", null).create();
+        button(form, "Exportar backup", true, () -> {
+            settings.dismiss();
+            openBackupPicker(EXPORT_BACKUP);
+        });
+        button(form, "Restaurar backup", false, () -> {
+            settings.dismiss();
+            openBackupPicker(IMPORT_BACKUP);
+        });
+        settings.show();
+    }
+
+    private void openBackupPicker(int request) {
+        Intent picker = new Intent(request == EXPORT_BACKUP ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE).setType(request == EXPORT_BACKUP ? "application/zip" : "*/*");
+        if (request == EXPORT_BACKUP) {
+            picker.putExtra(Intent.EXTRA_TITLE, "garagem-em-dia-" + LocalDate.now() + ".zip");
+        }
+        try {
+            startActivityForResult(picker, request);
+        } catch (ActivityNotFoundException error) {
+            Toast.makeText(this, "Seletor de arquivos indisponível.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void exportBackup(Uri target) {
+        AlertDialog working = backupProgress("Exportando backup…");
+        GarageBackup.exportTo(this, target, vehicles.toString(), success -> {
+            if (isDestroyed() || isFinishing()) return;
+            working.dismiss();
+            Toast.makeText(this, success ? "Backup exportado." : "Não foi possível salvar o backup completo.",
+                Toast.LENGTH_LONG).show();
+        });
+    }
+
+    private void importBackup(Uri source) {
+        String previous = storage.getString("vehicles", "[]");
+        AlertDialog working = backupProgress("Restaurando backup…");
+        GarageBackup.importFrom(this, source, restored -> {
+            if (isDestroyed() || isFinishing()) {
+                if (restored != null) GarageBackup.removePhotos(this, restored);
+                return;
+            }
+            working.dismiss();
+            if (restored == null || !previous.equals(storage.getString("vehicles", "[]"))) {
+                if (restored != null) GarageBackup.removePhotos(this, restored);
+                Toast.makeText(this, "Restauração interrompida. Confira o arquivo e tente novamente.",
+                    Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (!storage.edit().putString("vehicles", restored.toString()).commit()) {
+                storage.edit().putString("vehicles", previous).apply();
+                GarageBackup.removePhotos(this, restored);
+                Toast.makeText(this, "O celular não conseguiu salvar a restauração.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            GarageBackup.removePhotos(this, vehicles);
+            vehicles = restored;
+            selected = null;
+            historyVisible = false;
+            GarageJobService.checkMaintenance(this, vehicles);
+            render();
+            Toast.makeText(this, "Backup restaurado. Veículos: " + vehicles.length(), Toast.LENGTH_LONG).show();
+        });
+    }
+
+    private AlertDialog backupProgress(String message) {
+        return new AlertDialog.Builder(this).setMessage(message).setCancelable(false).show();
+    }
+
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == EXPORT_BACKUP || request == IMPORT_BACKUP) {
+            if (result != RESULT_OK || data == null || data.getData() == null) return;
+            Uri uri = data.getData();
+            if (request == EXPORT_BACKUP) exportBackup(uri);
+            else new AlertDialog.Builder(this).setTitle("Restaurar este backup?")
+                .setMessage("A restauração substitui os veículos, fotos e histórico atuais por aqueles do arquivo.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Substituir", (dialog, which) -> importBackup(uri)).show();
+            return;
+        }
         if (request != PICK_PHOTO) return;
         String vehicleId = photoVehicle;
         photoVehicle = null;
@@ -778,9 +867,18 @@ public class MainActivity extends Activity {
             service.optString("odometer", item.optString("odometer")), InputType.TYPE_CLASS_NUMBER);
         EditText cost = input(form, "Valor em reais (opcional)", service.optString("cost").replace('.', ','),
             InputType.TYPE_CLASS_TEXT);
-        DateField next = dateField(form, "Próxima data", service.optString("nextDate"), true);
-        EditText nextKm = input(form, "Próxima quilometragem (opcional)", service.optString("nextKm"),
+        heading(form, "Próximo vencimento", 18);
+        label(form, existing == null
+            ? "Deixe os intervalos em branco para reutilizar os do último serviço igual. Use 0 para desativar."
+            : "Use 0 ou deixe em branco para desativar um intervalo.", 14, MUTED, false);
+        EditText intervalMonths = input(form, "Repetir a cada quantos meses?", service.optString("intervalMonths"),
             InputType.TYPE_CLASS_NUMBER);
+        EditText intervalKm = input(form, "Repetir a cada quantos km?", service.optString("intervalKm"),
+            InputType.TYPE_CLASS_NUMBER);
+        DateField next = dateField(form, "Próxima data manual", service.optBoolean("autoDate") ? "" : service.optString("nextDate"), true);
+        EditText nextKm = input(form, "Próximo hodômetro manual (opcional)",
+            service.optBoolean("autoKm") ? "" : service.optString("nextKm"), InputType.TYPE_CLASS_NUMBER);
+        label(form, "Um prazo manual tem prioridade neste registro.", 14, MUTED, false);
         EditText notes = input(form, "Observações (opcional)", service.optString("notes"),
             InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         dialog(existing == null ? "Registrar manutenção" : "Editar manutenção", form, () -> {
@@ -792,7 +890,21 @@ public class MainActivity extends Activity {
                 throw new IllegalArgumentException("A próxima data deve ser posterior à data do serviço.");
             }
             long mileage = odometer(odometer);
-            Long nextMileage = value(nextKm).isEmpty() ? null : odometer(nextKm);
+            JSONObject previous = new JSONObject();
+            if (existing == null) {
+                for (JSONObject record : sortedServices(item)) {
+                    if (record.optString("name").equalsIgnoreCase(name) &&
+                        !LocalDate.parse(record.optString("date")).isAfter(date.date)) {
+                        previous = record;
+                        break;
+                    }
+                }
+            }
+            long months = Recurrence.interval(value(intervalMonths), previous.optLong("intervalMonths"), Recurrence.MAX_MONTHS);
+            long repeatKm = Recurrence.interval(value(intervalKm), previous.optLong("intervalKm"), Recurrence.MAX_KM);
+            LocalDate nextDate = Recurrence.nextDate(date.date, next.date, months);
+            Long manualMileage = value(nextKm).isEmpty() ? null : odometer(nextKm);
+            Long nextMileage = Recurrence.nextMileage(mileage, manualMileage, repeatKm);
             if (nextMileage != null && nextMileage <= mileage) {
                 throw new IllegalArgumentException("A próxima quilometragem deve ser maior que a do serviço.");
             }
@@ -806,8 +918,12 @@ public class MainActivity extends Activity {
             service.put("date", date.date.toString());
             service.put("odometer", mileage);
             service.put("cost", amount.isEmpty() ? null : amount.replace(',', '.'));
-            service.put("nextDate", next.date == null ? "" : next.date.toString());
+            service.put("nextDate", nextDate == null ? "" : nextDate.toString());
             service.put("nextKm", nextMileage);
+            service.put("intervalMonths", months == 0 ? null : Long.valueOf(months));
+            service.put("intervalKm", repeatKm == 0 ? null : Long.valueOf(repeatKm));
+            service.put("autoDate", next.date == null && nextDate != null);
+            service.put("autoKm", manualMileage == null && nextMileage != null);
             service.put("notes", value(notes));
             item.put("odometer", Math.max(item.optLong("odometer"), mileage));
             if (existing == null) records.put(service);
