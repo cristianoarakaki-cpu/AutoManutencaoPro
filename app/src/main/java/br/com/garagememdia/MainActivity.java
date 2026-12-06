@@ -80,7 +80,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        GarageJobService.schedule(this);
+        try {
+            GarageJobService.schedule(this);
+        } catch (SecurityException error) {
+            android.util.Log.w("GaragemEmDia", "O Android bloqueou o agendamento em segundo plano", error);
+        }
         GarageJobService.checkMaintenance(this, vehicles);
         GarageJobService.showUpdate(this);
     }
