@@ -15,15 +15,21 @@ Aplicativo Android em português para controlar manutenções de carros, caminh�
 
 O histórico pode ser editado na tela de cada veículo. O vencimento é calculado com base no último registro de cada serviço, por data e quilometragem.
 
+## Foto do veículo
+
+Na garagem, abra **Ver manutenções** e toque em **Adicionar foto**. Escolha uma imagem no seletor do Android. A foto fica armazenada no próprio celular e aparece no cartão e na ficha do veículo. Use **Gerenciar foto** para trocar ou remover a imagem.
+
+Na ficha, use **Vencimentos** para consultar os próximos serviços e **Histórico** para ver os registros já lançados.
+
 ## Lembretes no celular
 
-Na tela inicial do app, toque em **Configurar notificações** e permita os avisos do Garagem em Dia. No Android 13 ou superior, a permissão precisa ser concedida antes de o app poder avisar. Nos ajustes do Android, os canais **Lembretes de manutenção** e **Novas versões** podem ser ligados ou desligados separadamente.
+Na tela inicial do app, abra **Ajustes → Configurar notificações** e permita os avisos do Garagem em Dia. No Android 13 ou superior, a permissão precisa ser concedida antes de o app poder avisar. Nos ajustes do Android, os canais **Lembretes de manutenção** e **Novas versões** podem ser ligados ou desligados separadamente.
 
 O app verifica os vencimentos quando é aberto, após salvar alterações e periodicamente em segundo plano, em geral uma vez por dia. O Android pode adiar verificações em segundo plano. O aviso é enviado quando um serviço entra na faixa de até 30 dias ou 500 km, ou passa a estar vencido. O app usa a quilometragem cadastrada, que deve ser atualizada manualmente.
 
 ## Atualizações pelo GitHub
 
-Na tela inicial, abra **Atualizações do app**. Ative **Atualização automática** para baixar um novo APK em segundo plano quando o app encontrar uma versão estável mais recente. A opção começa desativada, e a checagem de versões continua disponível mesmo com ela desligada.
+Na tela inicial, abra **Ajustes → Atualizações do app**. Ative **Atualização automática** para baixar um novo APK em segundo plano quando o app encontrar uma versão estável mais recente. A opção começa desativada, e a checagem de versões continua disponível mesmo com ela desligada.
 
 Toque em **Verificar agora** para consultar o GitHub imediatamente. Quando houver um APK pronto, toque em **Instalar APK baixado**. O Android pode pedir permissão para instalar apps dessa fonte e sempre solicita confirmação no instalador. **Ver versões no GitHub** abre a página de download manual.
 

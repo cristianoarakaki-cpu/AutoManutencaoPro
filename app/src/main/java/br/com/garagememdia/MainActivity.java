@@ -8,19 +8,25 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Build;
 import android.provider.Settings;
 import android.text.InputType;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupMenu;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.Switch;
@@ -40,11 +46,16 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
     static final String SHOW_UPDATES = "showUpdates";
-    private static final int DARK = 0xff123f35;
-    private static final int GREEN = 0xff116952;
-    private static final int INK = 0xff182c26;
-    private static final int MUTED = 0xff50665c;
-    private static final int PAPER = 0xfff2f6f3;
+    private static final int DARK = 0xff152b30;
+    private static final int GREEN = 0xff12644f;
+    private static final int INK = 0xff142b30;
+    private static final int MUTED = 0xff4d6267;
+    private static final int PAPER = 0xfff2f6f5;
+    private static final int BORDER = 0xffd9e5e2;
+    private static final int MINT = 0xffb9ead8;
+    private static final int AMBER = 0xff834416;
+    private static final int RED = 0xff9c303a;
+    private static final int PICK_PHOTO = 30;
     private static final Locale BR = Locale.forLanguageTag("pt-BR");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy", BR);
     private static final String[] TYPES = {"Carro", "Caminhão", "Moto", "Van", "Ônibus", "Outro"};
@@ -57,6 +68,8 @@ public class MainActivity extends Activity {
     private JSONArray vehicles;
     private JSONObject selected;
     private LinearLayout content;
+    private boolean historyVisible;
+    private String photoVehicle;
 
     @Override
     public void onCreate(Bundle saved) {
@@ -78,6 +91,10 @@ public class MainActivity extends Activity {
         }
         int index = saved == null ? -1 : saved.getInt("vehicle", -1);
         selected = vehicles.optJSONObject(index);
+        if (saved != null) {
+            historyVisible = saved.getBoolean("history");
+            photoVehicle = saved.getString("photoVehicle");
+        }
         render();
     }
 
@@ -184,12 +201,15 @@ public class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putInt("vehicle", indexOf(vehicles, selected));
+        state.putBoolean("history", historyVisible);
+        state.putString("photoVehicle", photoVehicle);
     }
 
     @Override
     public void onBackPressed() {
         if (selected != null) {
             selected = null;
+            historyVisible = false;
             render();
         } else {
             super.onBackPressed();
@@ -225,111 +245,317 @@ public class MainActivity extends Activity {
         return text;
     }
 
-    private void button(LinearLayout parent, String title, boolean primary, Runnable action) {
+    private Button action(String title, boolean primary, Runnable listener) {
         Button button = new Button(this);
         button.setText(title);
         button.setAllCaps(false);
-        button.setTextColor(primary ? Color.WHITE : DARK);
-        button.setBackgroundTintList(ColorStateList.valueOf(primary ? GREEN : 0xffdcece3));
+        button.setTextSize(14);
+        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        button.setTextColor(primary ? Color.WHITE : GREEN);
         button.setMinHeight(dp(48));
-        button.setOnClickListener(view -> action.run());
-        parent.addView(button, new LinearLayout.LayoutParams(-1, -2));
+        button.setMinimumHeight(dp(48));
+        button.setPadding(dp(12), dp(6), dp(12), dp(6));
+        button.setStateListAnimator(null);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x2274978c),
+            background(primary ? GREEN : 0xffe6f1ed, 12), null));
+        button.setOnClickListener(view -> listener.run());
+        return button;
+    }
+
+    private void button(LinearLayout parent, String title, boolean primary, Runnable listener) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(5);
+        params.bottomMargin = dp(8);
+        parent.addView(action(title, primary, listener), params);
     }
 
     private LinearLayout panel(LinearLayout parent, int color) {
         LinearLayout card = column();
-        card.setPadding(dp(18), dp(16), dp(18), dp(14));
-        card.setBackground(background(color, 20));
+        card.setPadding(dp(18), dp(17), dp(18), dp(12));
+        GradientDrawable shape = background(color, 18);
+        if (color == Color.WHITE) shape.setStroke(dp(1), BORDER);
+        card.setBackground(shape);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.bottomMargin = dp(13);
+        params.bottomMargin = dp(12);
         parent.addView(card, params);
         return card;
     }
 
+    private void heading(LinearLayout parent, String title, int size) {
+        TextView view = label(parent, title, size, INK, true);
+        if (Build.VERSION.SDK_INT >= 28) view.setAccessibilityHeading(true);
+    }
+
     private void render() {
+        LinearLayout root = column();
+        root.setBackgroundColor(PAPER);
+        LinearLayout toolbar = new LinearLayout(this);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.setPadding(dp(16), dp(5), dp(16), dp(5));
+        toolbar.setBackgroundColor(Color.WHITE);
+        if (selected != null) {
+            Button back = action("Voltar", false, this::onBackPressed);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
+            params.rightMargin = dp(12);
+            toolbar.addView(back, params);
+        }
+        TextView name = new TextView(this);
+        name.setText("Garagem em Dia");
+        name.setTextSize(19);
+        name.setTextColor(INK);
+        name.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        toolbar.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        if (selected == null) {
+            Button settings = action("Ajustes", false, () -> {});
+            settings.setOnClickListener(anchor -> {
+                PopupMenu menu = new PopupMenu(this, anchor);
+                menu.getMenu().add(0, 1, 0, "Configurar notificações");
+                menu.getMenu().add(0, 2, 1, "Atualizações do app");
+                menu.setOnMenuItemClickListener(option -> {
+                    if (option.getItemId() == 1) configureNotifications(); else showUpdateSettings();
+                    return true;
+                });
+                menu.show();
+            });
+            toolbar.addView(settings, new LinearLayout.LayoutParams(-2, -2));
+        }
+        root.addView(toolbar);
+        View separator = new View(this);
+        separator.setBackgroundColor(BORDER);
+        root.addView(separator, new LinearLayout.LayoutParams(-1, dp(1)));
+
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(PAPER);
+        FrameLayout frame = new FrameLayout(this);
         content = column();
-        content.setPadding(dp(18), dp(18), dp(18), dp(24));
-        scroll.addView(content);
-        setContentView(scroll);
+        content.setPadding(dp(16), dp(16), dp(16), dp(24));
+        int width = Math.min(640, getResources().getConfiguration().screenWidthDp);
+        frame.addView(content, new FrameLayout.LayoutParams(dp(width), -2, Gravity.CENTER_HORIZONTAL));
+        scroll.addView(frame);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(root);
         if (selected == null) garage(); else vehicle();
     }
 
     private void garage() {
+        int overdue = 0;
+        int upcoming = 0;
+        for (int i = 0; i < vehicles.length(); i++) {
+            JSONObject item = vehicles.optJSONObject(i);
+            for (JSONObject service : currentSchedules(item)) {
+                int level = severity(item, service);
+                if (level == 2) overdue++;
+                if (level == 1) upcoming++;
+            }
+        }
+
         LinearLayout hero = panel(content, DARK);
-        label(hero, "GARAGEM EM DIA", 13, 0xffb8f4d9, true);
-        label(hero, "Meus veículos", 32, Color.WHITE, true);
-        label(hero, "Manutenções e próximos vencimentos", 16, 0xffdeefe8, false);
+        label(hero, "Minha garagem", 29, Color.WHITE, true);
+        label(hero, "Vencimentos da frota", 15, MINT, false);
+        LinearLayout summary = new LinearLayout(this);
+        summary.setBaselineAligned(false);
+        hero.addView(summary);
+        metric(summary, overdue, "Vencidas", 0xffffc4c9);
+        metric(summary, upcoming, "Vencem em breve", 0xffffdcaf);
         button(content, "Cadastrar veículo", true, () -> vehicleForm(null));
-        button(content, "Configurar notificações", false, this::configureNotifications);
-        button(content, "Atualizações do app", false, this::showUpdateSettings);
+        heading(content, "Veículos (" + vehicles.length() + ")", 22);
+
         if (vehicles.length() == 0) {
             LinearLayout empty = panel(content, Color.WHITE);
-            label(empty, "Sua garagem está vazia", 19, INK, true);
-            label(empty, "Cadastre um veículo para registrar a primeira manutenção.", 15, MUTED, false);
+            heading(empty, "Sua garagem está vazia", 18);
+            label(empty, "Cadastre um veículo para registrar as manutenções.", 15, MUTED, false);
         }
+
         for (int i = 0; i < vehicles.length(); i++) {
             JSONObject item = vehicles.optJSONObject(i);
             LinearLayout card = panel(content, Color.WHITE);
-            label(card, item.optString("type") + "  •  " + km(item.optLong("odometer")), 14, MUTED, false);
-            label(card, item.optString("name"), 23, INK, true);
+            showPhoto(card, item, 126, true);
+            label(card, item.optString("type"), 13, GREEN, true);
+            heading(card, item.optString("name"), 22);
+            label(card, km(item.optLong("odometer")) + plateSuffix(item), 15, MUTED, false);
+            List<JSONObject> services = currentSchedules(item);
             int alerts = 0;
-            for (JSONObject service : currentSchedules(item)) {
-                if (severity(item, service) > 0) alerts++;
+            int worst = 0;
+            for (JSONObject service : services) {
+                int level = severity(item, service);
+                if (level > 0) alerts++;
+                worst = Math.max(worst, level);
             }
-            if (alerts > 0) label(card, alerts == 1 ? "1 serviço exige atenção" :
-                alerts + " serviços exigem atenção", 14, 0xff8c4300, true);
+            if (alerts > 0) {
+                badge(card, alerts == 1 ? "1 serviço exige atenção" : alerts + " serviços exigem atenção", worst);
+            } else if (!services.isEmpty()) {
+                badge(card, "Em dia", 0);
+            }
             button(card, "Ver manutenções", false, () -> {
                 selected = item;
+                historyVisible = false;
                 render();
             });
         }
     }
 
+    private void metric(LinearLayout row, int value, String title, int color) {
+        LinearLayout tile = column();
+        tile.setPadding(dp(11), dp(9), dp(8), dp(3));
+        tile.setBackground(background(0xff254047, 12));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
+        params.topMargin = dp(4);
+        params.rightMargin = dp(7);
+        row.addView(tile, params);
+        label(tile, Integer.toString(value), 24, Color.WHITE, true);
+        label(tile, title, 13, color, true);
+    }
+
+    private void badge(LinearLayout target, String value, int level) {
+        int fill = level == 2 ? 0xfffae8ea : level == 1 ? 0xffffeed9 : 0xffe1f1e9;
+        int ink = level == 2 ? RED : level == 1 ? AMBER : GREEN;
+        TextView text = new TextView(this);
+        text.setText(value);
+        text.setTextColor(ink);
+        text.setTextSize(13);
+        text.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        text.setPadding(dp(9), dp(5), dp(9), dp(5));
+        text.setBackground(background(fill, 8));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
+        params.bottomMargin = dp(7);
+        target.addView(text, params);
+    }
+
     private void vehicle() {
         JSONObject item = selected;
-        button(content, "Voltar para a garagem", false, () -> onBackPressed());
         LinearLayout hero = panel(content, DARK);
-        label(hero, item.optString("type"), 14, 0xffb8f4d9, true);
-        label(hero, item.optString("name"), 29, Color.WHITE, true);
-        label(hero, km(item.optLong("odometer")) + plateSuffix(item), 17, 0xffdeefe8, false);
+        boolean hasPhoto = showPhoto(hero, item, 192, false);
+        label(hero, item.optString("type"), 14, MINT, true);
+        label(hero, item.optString("name"), 28, Color.WHITE, true);
+        label(hero, km(item.optLong("odometer")) + plateSuffix(item), 17, 0xffdbeeea, false);
         button(content, "Registrar manutenção", true, () -> serviceForm(item, null));
-        button(content, "Editar veículo e quilometragem", false, () -> vehicleForm(item));
+        LinearLayout tools = new LinearLayout(this);
+        tools.setBaselineAligned(false);
+        content.addView(tools);
+        pairButton(tools, "Editar veículo", false, () -> vehicleForm(item));
+        Button photo = pairButton(tools, hasPhoto ? "Gerenciar foto" : "Adicionar foto", false, () -> choosePhoto(item));
+        if (hasPhoto) {
+            photo.setOnClickListener(anchor -> {
+                PopupMenu menu = new PopupMenu(this, anchor);
+                menu.getMenu().add(0, 1, 0, "Trocar foto");
+                menu.getMenu().add(0, 2, 1, "Remover foto");
+                menu.setOnMenuItemClickListener(option -> {
+                    if (option.getItemId() == 1) choosePhoto(item);
+                    else confirmDelete("Remover foto?", "O veículo e o histórico continuarão na garagem.",
+                        () -> VehiclePhotos.remove(this, item.optString("id"), this::refreshPhoto));
+                    return true;
+                });
+                menu.show();
+            });
+        }
 
-        label(content, "Próximas manutenções", 22, INK, true);
+        LinearLayout tabs = new LinearLayout(this);
+        content.addView(tabs);
+        pairButton(tabs, "Vencimentos", !historyVisible, () -> selectHistory(false))
+            .setSelected(!historyVisible);
+        pairButton(tabs, "Histórico", historyVisible, () -> selectHistory(true))
+            .setSelected(historyVisible);
+
+        if (historyVisible) showHistory(item); else showSchedules(item);
+    }
+
+    private Button pairButton(LinearLayout row, String text, boolean primary, Runnable listener) {
+        Button control = action(text, primary, listener);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
+        params.setMarginEnd(dp(5));
+        params.bottomMargin = dp(10);
+        row.addView(control, params);
+        return control;
+    }
+
+    private void selectHistory(boolean visible) {
+        if (historyVisible == visible) return;
+        historyVisible = visible;
+        render();
+    }
+
+    private void showSchedules(JSONObject item) {
+        heading(content, "Próximas manutenções", 21);
         List<JSONObject> schedules = currentSchedules(item);
-        schedules.sort(Comparator.comparingInt((JSONObject service) -> severity(item, service)).reversed());
+        schedules.sort(Comparator.comparingInt((JSONObject service) -> severity(item, service)).reversed()
+            .thenComparing(service -> service.optString("nextDate").isEmpty()
+                ? LocalDate.MAX.toString() : service.optString("nextDate"))
+            .thenComparingLong(service -> service.optLong("nextKm", Long.MAX_VALUE)));
         if (schedules.isEmpty()) {
-            label(panel(content, Color.WHITE), "Defina a próxima data ou quilometragem ao registrar um serviço.", 15, MUTED, false);
+            label(panel(content, Color.WHITE), "Ao registrar um serviço, informe a próxima data ou quilometragem.", 15, MUTED, false);
         }
         for (JSONObject service : schedules) {
             LinearLayout card = panel(content, Color.WHITE);
-            int severity = severity(item, service);
-            label(card, service.optString("name"), 18, INK, true);
+            int level = severity(item, service);
+            badge(card, level == 2 ? "Vencida" : level == 1 ? "Vence em breve" : "Em dia", level);
+            heading(card, service.optString("name"), 18);
             String date = service.optString("nextDate");
-            if (!date.isEmpty()) label(card, LocalDate.parse(date).format(DATE), 15, MUTED, false);
-            if (service.has("nextKm")) label(card, km(service.optLong("nextKm")), 15, MUTED, false);
-            String status = severity == 2 ? "Vencida" : severity == 1 ? "Vence em breve" : "Em dia";
-            label(card, status, 14, severity == 2 ? 0xffa4262c : severity == 1 ? 0xff8c4300 : GREEN, true);
+            if (!date.isEmpty()) label(card, "Data limite  " + LocalDate.parse(date).format(DATE), 15, MUTED, false);
+            if (service.has("nextKm")) label(card, "Limite de uso  " + km(service.optLong("nextKm")), 15, MUTED, false);
         }
+    }
 
-        label(content, "Histórico", 22, INK, true);
+    private void showHistory(JSONObject item) {
         List<JSONObject> records = sortedServices(item);
+        heading(content, "Registros (" + records.size() + ")", 21);
         if (records.isEmpty()) label(panel(content, Color.WHITE), "Nenhuma manutenção registrada.", 15, MUTED, false);
         for (JSONObject service : records) {
             LinearLayout card = panel(content, Color.WHITE);
-            label(card, service.optString("name"), 18, INK, true);
             label(card, LocalDate.parse(service.optString("date")).format(DATE)
-                + "  •  " + km(service.optLong("odometer")), 15, MUTED, false);
+                + "  •  " + km(service.optLong("odometer")), 14, MUTED, false);
+            heading(card, service.optString("name"), 18);
             if (service.has("cost")) {
                 double cost = Double.parseDouble(service.optString("cost"));
-                label(card, String.format(BR, "R$ %,.2f", cost), 15, INK, false);
+                label(card, String.format(BR, "R$ %,.2f", cost), 16, GREEN, true);
             }
             if (!service.optString("notes").isEmpty()) label(card, service.optString("notes"), 15, MUTED, false);
             button(card, "Editar registro", false, () -> serviceForm(item, service));
         }
+    }
+
+    private boolean showPhoto(LinearLayout parent, JSONObject item, int height, boolean thumbnail) {
+        Bitmap bitmap = VehiclePhotos.load(this, item.optString("id"), thumbnail);
+        if (bitmap == null) return false;
+        ImageView photo = new ImageView(this);
+        photo.setContentDescription("Foto de " + item.optString("name"));
+        photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        photo.setBackground(background(PAPER, 12));
+        photo.setClipToOutline(true);
+        photo.setImageBitmap(bitmap);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(height));
+        params.bottomMargin = dp(11);
+        parent.addView(photo, params);
+        return true;
+    }
+
+    private void choosePhoto(JSONObject item) {
+        photoVehicle = item.optString("id");
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+        try {
+            startActivityForResult(picker, PICK_PHOTO);
+        } catch (ActivityNotFoundException error) {
+            photoVehicle = null;
+            Toast.makeText(this, "Seletor de fotos indisponível.", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_PHOTO) return;
+        String vehicleId = photoVehicle;
+        photoVehicle = null;
+        if (result != RESULT_OK || data == null || data.getData() == null || vehicleId == null) return;
+        VehiclePhotos.importPhoto(this, vehicleId, data.getData(), success -> {
+            if (isDestroyed() || isFinishing()) return;
+            if (success) refreshPhoto();
+            else Toast.makeText(this, "Não foi possível abrir a foto selecionada.", Toast.LENGTH_LONG).show();
+        });
+    }
+
+    private void refreshPhoto() {
+        if (!isDestroyed() && !isFinishing()) render();
     }
 
     private String plateSuffix(JSONObject item) {
@@ -521,7 +747,9 @@ public class MainActivity extends Activity {
                 vehicles.put(item);
             }
             selected = item;
+            if (existing == null) historyVisible = false;
         }, existing == null ? null : () -> confirmDelete("Excluir veículo?", "O histórico deste veículo também será excluído.", () -> {
+            VehiclePhotos.remove(this, item.optString("id"), null);
             vehicles.remove(indexOf(vehicles, item));
             selected = null;
         }));
@@ -583,6 +811,7 @@ public class MainActivity extends Activity {
             service.put("notes", value(notes));
             item.put("odometer", Math.max(item.optLong("odometer"), mileage));
             if (existing == null) records.put(service);
+            historyVisible = true;
         }, existing == null ? null : () -> confirmDelete("Excluir manutenção?", "Este registro será removido do histórico.",
             () -> records.remove(indexOf(records, service))));
     }
