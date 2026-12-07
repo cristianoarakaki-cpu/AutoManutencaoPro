@@ -17,6 +17,8 @@ O histórico pode ser editado na tela de cada veículo. O vencimento é calculad
 
 Para apagar um serviço, abra **Ver manutenções**, localize o registro em **Histórico** ou **Vencimentos**, toque em **Excluir registro** e confirme. O painel recalcula os próximos vencimentos com base nos registros que ficaram.
 
+Para excluir um veículo, abra **Ver manutenções → Opções → Excluir veículo** e confirme. A exclusão remove a foto e o histórico desse veículo.
+
 ## Foto do veículo
 
 Na garagem, abra **Ver manutenções** e toque em **Adicionar foto**. Escolha uma imagem no seletor do Android. A foto fica armazenada no próprio celular e aparece no cartão e na ficha do veículo. Use **Gerenciar foto** para trocar ou remover a imagem.

@@ -323,6 +323,18 @@ public class MainActivity extends Activity {
                 menu.show();
             });
             toolbar.addView(settings, new LinearLayout.LayoutParams(-2, -2));
+        } else {
+            JSONObject vehicle = selected;
+            Button options = action("Opções", false, () -> {});
+            options.setOnClickListener(anchor -> {
+                PopupMenu menu = new PopupMenu(this, anchor);
+                menu.getMenu().add("Excluir veículo").setOnMenuItemClickListener(option -> {
+                    confirmVehicleDeletion(vehicle);
+                    return true;
+                });
+                menu.show();
+            });
+            toolbar.addView(options, new LinearLayout.LayoutParams(-2, -2));
         }
         root.addView(toolbar);
         View separator = new View(this);
@@ -583,6 +595,7 @@ public class MainActivity extends Activity {
         confirmDelete("Excluir registro?", "O registro de " + name + " de " + date
             + " será removido do histórico de " + vehicle.optString("name") + ".", () -> {
                 if (removeRecord(vehicle, service)) {
+                    persist();
                     Toast.makeText(this, "Registro excluído.", Toast.LENGTH_SHORT).show();
                 }
             });
@@ -803,10 +816,7 @@ public class MainActivity extends Activity {
     private void confirmDelete(String title, String message, Runnable action) {
         new AlertDialog.Builder(this).setTitle(title).setMessage(message)
             .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Excluir", (dialog, which) -> {
-                action.run();
-                persist();
-            }).show();
+            .setPositiveButton("Excluir", (dialog, which) -> action.run()).show();
     }
 
     private void persist() {
@@ -934,11 +944,41 @@ public class MainActivity extends Activity {
             }
             selected = item;
             if (existing == null) historyVisible = false;
-        }, existing == null ? null : () -> confirmDelete("Excluir veículo?", "O histórico deste veículo também será excluído.", () -> {
-            VehiclePhotos.remove(this, item.optString("id"), null);
-            vehicles.remove(indexOf(vehicles, item));
-            selected = null;
-        }));
+        }, existing == null ? null : () -> confirmVehicleDeletion(item));
+    }
+
+    private void confirmVehicleDeletion(JSONObject vehicle) {
+        confirmDelete("Excluir veículo?", "O veículo " + vehicle.optString("name")
+            + ", sua foto e todo o histórico dele serão apagados.", () -> deleteVehicle(vehicle));
+    }
+
+    private void deleteVehicle(JSONObject vehicle) {
+        JSONArray remaining = withoutVehicle(vehicles, vehicle);
+        if (remaining.length() == vehicles.length()) return;
+
+        String previous = vehicles.toString();
+        if (!storage.edit().putString("vehicles", remaining.toString()).commit()) {
+            storage.edit().putString("vehicles", previous).apply();
+            Toast.makeText(this, "Não foi possível excluir o veículo.", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        VehiclePhotos.remove(this, vehicle.optString("id"), null);
+        vehicles = remaining;
+        selected = null;
+        historyVisible = false;
+        GarageJobService.checkMaintenance(this, vehicles);
+        render();
+        Toast.makeText(this, "Veículo excluído.", Toast.LENGTH_SHORT).show();
+    }
+
+    static JSONArray withoutVehicle(JSONArray vehicles, JSONObject vehicle) {
+        JSONArray remaining = new JSONArray();
+        for (int i = 0; i < vehicles.length(); i++) {
+            JSONObject item = vehicles.optJSONObject(i);
+            if (item != vehicle) remaining.put(item);
+        }
+        return remaining;
     }
 
     private void serviceForm(JSONObject item, JSONObject existing) {
