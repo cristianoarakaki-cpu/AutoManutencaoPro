@@ -23,7 +23,7 @@ Na ficha, use **Vencimentos** para consultar os próximos serviços e **Históri
 
 ## Lembretes no celular
 
-Na tela inicial do app, abra **Ajustes → Configurar notificações** e permita os avisos do Garagem em Dia. No Android 13 ou superior, a permissão precisa ser concedida antes de o app poder avisar. Nos ajustes do Android, os canais **Lembretes de manutenção** e **Novas versões** podem ser ligados ou desligados separadamente.
+Na tela inicial do app, abra **Ajustes → Configurar notificações** e permita os avisos do Garagem em Dia. No Android 13 ou superior, a permissão precisa ser concedida antes de o app poder avisar. Na garagem, um cartão de destaque leva à ficha do veículo que exige atenção. No Android, o canal **Manutenções vencidas** tem prioridade alta, enquanto **Lembretes de manutenção** controla os avisos de rotina. Se você desligar **Lembretes de manutenção**, todos os lembretes de serviço ficam desativados. Os avisos de **Novas versões** têm um ajuste separado.
 
 O app verifica os vencimentos quando é aberto, após salvar alterações e periodicamente em segundo plano, em geral uma vez por dia. O Android pode adiar verificações em segundo plano. O aviso é enviado quando um serviço entra na faixa de até 30 dias ou 500 km, ou passa a estar vencido. O app usa a quilometragem cadastrada, que deve ser atualizada manualmente.
 
@@ -34,6 +34,12 @@ Em **Ajustes → Backup e restauração**, toque em **Exportar backup** e escolh
 ## Manutenções recorrentes
 
 Em **Registrar manutenção**, informe um intervalo em meses, em quilômetros ou nos dois. O app calcula os limites a partir da data e do hodômetro do serviço registrado. No próximo registro do mesmo serviço para o mesmo veículo, deixe os intervalos em branco para reutilizar os últimos, ou informe **0** para desativar o intervalo correspondente. Um vencimento manual tem prioridade no registro em que for informado.
+
+## Previsão de vencimento por uso
+
+Na ficha do veículo, toque em **Atualizar hodômetro** e registre a leitura atual. Com leituras que mostrem uso ao longo de pelo menos sete dias, o app pode estimar quando o veículo atingirá o limite de quilometragem de uma manutenção. O cálculo usa até 90 dias de leituras, exige uma leitura recente e aparece em **Vencimentos** quando o limite por uso pode chegar antes do prazo por data.
+
+A projeção muda conforme o ritmo de uso. Os avisos de vencimento continuam usando a data programada e o hodômetro registrado.
 
 ## Atualizações pelo GitHub
 

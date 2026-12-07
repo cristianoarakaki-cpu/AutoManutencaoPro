@@ -345,12 +345,20 @@ public class MainActivity extends Activity {
     private void garage() {
         int overdue = 0;
         int upcoming = 0;
+        JSONObject priorityVehicle = null;
+        JSONObject priorityService = null;
+        int highest = 0;
         for (int i = 0; i < vehicles.length(); i++) {
             JSONObject item = vehicles.optJSONObject(i);
             for (JSONObject service : currentSchedules(item)) {
                 int level = severity(item, service);
                 if (level == 2) overdue++;
                 if (level == 1) upcoming++;
+                if (level > highest) {
+                    highest = level;
+                    priorityVehicle = item;
+                    priorityService = service;
+                }
             }
         }
 
@@ -362,6 +370,20 @@ public class MainActivity extends Activity {
         hero.addView(summary);
         metric(summary, overdue, "Vencidas", 0xffffc4c9);
         metric(summary, upcoming, "Vencem em breve", 0xffffdcaf);
+        if (priorityVehicle != null) {
+            JSONObject destination = priorityVehicle;
+            LinearLayout alert = panel(content, alertFill(highest));
+            String title = highest == 2
+                ? (overdue == 1 ? "1 manutenção vencida" : overdue + " manutenções vencidas")
+                : (upcoming == 1 ? "1 manutenção vence em breve" : upcoming + " manutenções vencem em breve");
+            label(alert, title, 19, highest == 2 ? RED : AMBER, true);
+            label(alert, destination.optString("name") + " • " + priorityService.optString("name"), 15, INK, false);
+            button(alert, "Ver manutenção", false, () -> {
+                selected = destination;
+                historyVisible = false;
+                render();
+            });
+        }
         button(content, "Cadastrar veículo", true, () -> vehicleForm(null));
         heading(content, "Veículos (" + vehicles.length() + ")", 22);
 
@@ -411,6 +433,10 @@ public class MainActivity extends Activity {
         label(tile, title, 13, color, true);
     }
 
+    private int alertFill(int level) {
+        return level == 2 ? 0xffffe9eb : level == 1 ? 0xfffff1de : Color.WHITE;
+    }
+
     private void badge(LinearLayout target, String value, int level) {
         int fill = level == 2 ? 0xfffae8ea : level == 1 ? 0xffffeed9 : 0xffe1f1e9;
         int ink = level == 2 ? RED : level == 1 ? AMBER : GREEN;
@@ -434,6 +460,7 @@ public class MainActivity extends Activity {
         label(hero, item.optString("name"), 28, Color.WHITE, true);
         label(hero, km(item.optLong("odometer")) + plateSuffix(item), 17, 0xffdbeeea, false);
         button(content, "Registrar manutenção", true, () -> serviceForm(item, null));
+        button(content, "Atualizar hodômetro", false, () -> updateOdometer(item));
         LinearLayout tools = new LinearLayout(this);
         tools.setBaselineAligned(false);
         content.addView(tools);
@@ -489,14 +516,33 @@ public class MainActivity extends Activity {
         if (schedules.isEmpty()) {
             label(panel(content, Color.WHITE), "Ao registrar um serviço, informe a próxima data ou quilometragem.", 15, MUTED, false);
         }
+        boolean missingForecast = false;
         for (JSONObject service : schedules) {
-            LinearLayout card = panel(content, Color.WHITE);
             int level = severity(item, service);
+            LinearLayout card = panel(content, alertFill(level));
             badge(card, level == 2 ? "Vencida" : level == 1 ? "Vence em breve" : "Em dia", level);
             heading(card, service.optString("name"), 18);
             String date = service.optString("nextDate");
             if (!date.isEmpty()) label(card, "Data limite  " + LocalDate.parse(date).format(DATE), 15, MUTED, false);
-            if (service.has("nextKm")) label(card, "Limite de uso  " + km(service.optLong("nextKm")), 15, MUTED, false);
+            if (service.has("nextKm")) {
+                long limit = service.optLong("nextKm");
+                label(card, "Limite de uso  " + km(limit), 15, MUTED, false);
+                LocalDate estimate = DrivingForecast.estimate(item, limit, LocalDate.now());
+                if (estimate != null) {
+                    LocalDate calendarDue = date.isEmpty() ? null : LocalDate.parse(date);
+                    if (calendarDue == null || estimate.isBefore(calendarDue)) {
+                        String forecast = estimate.equals(LocalDate.now())
+                            ? "Pelo ritmo de uso, o limite pode já ter sido atingido."
+                            : "Pelo ritmo de uso, pode atingir o limite em " + estimate.format(DATE) + ".";
+                        label(card, forecast, 14, GREEN, true);
+                    }
+                } else if (limit > item.optLong("odometer") && level != 2) {
+                    missingForecast = true;
+                }
+            }
+        }
+        if (missingForecast) {
+            label(content, "Para estimar vencimentos por uso, registre leituras do hodômetro com pelo menos 7 dias de intervalo.", 14, MUTED, false);
         }
     }
 
@@ -811,6 +857,24 @@ public class MainActivity extends Activity {
         return Long.parseLong(number);
     }
 
+    private void updateOdometer(JSONObject item) {
+        LinearLayout form = fields();
+        EditText field = input(form, "Leitura de hoje em km", item.optString("odometer"), InputType.TYPE_CLASS_NUMBER);
+        dialog("Atualizar hodômetro", form, () -> {
+            long mileage = odometer(field);
+            validateMileage(item, mileage);
+            DrivingForecast.record(item, mileage, LocalDate.now());
+        }, null);
+    }
+
+    private void validateMileage(JSONObject item, long mileage) {
+        for (JSONObject service : sortedServices(item)) {
+            if (service.optLong("odometer") > mileage) {
+                throw new IllegalArgumentException("A quilometragem atual deve cobrir todos os serviços registrados.");
+            }
+        }
+    }
+
     private void vehicleForm(JSONObject existing) {
         JSONObject item = existing == null ? new JSONObject() : existing;
         LinearLayout form = fields();
@@ -821,15 +885,13 @@ public class MainActivity extends Activity {
         dialog(existing == null ? "Cadastrar veículo" : "Editar veículo", form, () -> {
             String title = required(name, "Informe o nome do veículo.");
             long mileage = odometer(odometer);
-            for (JSONObject service : existing == null ? new ArrayList<JSONObject>() : sortedServices(item)) {
-                if (service.optLong("odometer") > mileage) {
-                    throw new IllegalArgumentException("A quilometragem atual deve cobrir todos os serviços registrados.");
-                }
-            }
+            if (existing != null) validateMileage(item, mileage);
             item.put("name", title);
             item.put("type", type.getSelectedItem().toString());
             item.put("plate", value(plate).toUpperCase(BR));
-            item.put("odometer", mileage);
+            if (existing == null || item.optLong("odometer") != mileage) {
+                DrivingForecast.record(item, mileage, LocalDate.now());
+            }
             if (existing == null) {
                 item.put("records", new JSONArray());
                 item.put("id", java.util.UUID.randomUUID().toString());

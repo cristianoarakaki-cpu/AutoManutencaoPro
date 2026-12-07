@@ -40,12 +40,14 @@ import javax.net.ssl.HttpsURLConnection;
 public class GarageJobService extends JobService {
     static final String REPOSITORY = "cristianoarakaki-cpu/AutoManutencaoPro";
     private static final String MAINTENANCE = "manutencoes";
+    private static final String OVERDUE = "manutencoes_vencidas";
     private static final String UPDATES = "atualizacoes";
     private static final int MAINTENANCE_JOB = 101;
     private static final int RELEASE_JOB = 102;
     private static final int OPEN_JOB = 103;
     private static final int MAINTENANCE_NOTICE = 201;
     private static final int UPDATE_NOTICE = 202;
+    private static final int OVERDUE_NOTICE = 203;
     private static final long DAY = TimeUnit.DAYS.toMillis(1);
     private static final long REFRESH_INTERVAL = TimeUnit.HOURS.toMillis(12);
     private static final ExecutorService NETWORK = Executors.newSingleThreadExecutor();
@@ -196,6 +198,11 @@ public class GarageJobService extends JobService {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel(
             MAINTENANCE, "Lembretes de manutenção", NotificationManager.IMPORTANCE_DEFAULT));
+        NotificationChannel overdue = new NotificationChannel(
+            OVERDUE, "Manutenções vencidas", NotificationManager.IMPORTANCE_HIGH);
+        overdue.setDescription("Avisos de serviços que já atingiram o prazo ou o limite de quilometragem");
+        overdue.enableVibration(true);
+        manager.createNotificationChannel(overdue);
         manager.createNotificationChannel(new NotificationChannel(
             UPDATES, "Novas versões", NotificationManager.IMPORTANCE_DEFAULT));
         return manager;
@@ -237,37 +244,53 @@ public class GarageJobService extends JobService {
     static void checkMaintenance(Context context, JSONArray vehicles) {
         NotificationManager manager = notifications(context);
         if (!canNotify(manager, MAINTENANCE)) return;
-        Set<String> active = new HashSet<>();
-        List<String> lines = new ArrayList<>();
+        Set<String> upcoming = new HashSet<>();
+        Set<String> overdue = new HashSet<>();
+        List<String> upcomingLines = new ArrayList<>();
+        List<String> overdueLines = new ArrayList<>();
         for (int i = 0; i < vehicles.length(); i++) {
             JSONObject vehicle = vehicles.optJSONObject(i);
             if (vehicle == null) continue;
             for (JSONObject service : MainActivity.currentSchedules(vehicle)) {
                 int level = MainActivity.severity(vehicle, service);
                 if (level == 0) continue;
-                active.add(new JSONArray().put(vehicle.optString("id", "existing:" + i))
+                String key = new JSONArray().put(vehicle.optString("id", "existing:" + i))
                     .put(service.optString("name")).put(service.optString("date"))
                     .put(service.optString("nextDate")).put(service.optString("nextKm"))
-                    .put(level).toString());
-                String status = level == 2 ? "vencida" : "vence em breve";
-                lines.add(vehicle.optString("name") + " • " + service.optString("name") + " " + status);
+                    .put(level).toString();
+                String line = vehicle.optString("name") + " • " + service.optString("name");
+                (level == 2 ? overdue : upcoming).add(key);
+                (level == 2 ? overdueLines : upcomingLines).add(line);
             }
         }
         SharedPreferences prefs = state(context);
         Set<String> previous = prefs.getStringSet("activeMaintenance", java.util.Collections.emptySet());
-        if (active.isEmpty()) {
-            manager.cancel(MAINTENANCE_NOTICE);
-        } else if (!previous.containsAll(active)) {
-            Notification.InboxStyle details = new Notification.InboxStyle();
-            for (int i = 0; i < Math.min(lines.size(), 5); i++) details.addLine(lines.get(i));
-            String title = lines.size() == 1 ? "Lembrete de manutenção"
-                : lines.size() + " manutenções exigem atenção";
-            Intent destination = new Intent(context, MainActivity.class);
-            manager.notify(MAINTENANCE_NOTICE, notice(context, MAINTENANCE, MAINTENANCE_NOTICE, destination)
-                .setContentTitle(title).setContentText(lines.get(0)).setStyle(details).build());
-        } else if (!active.equals(previous)) {
-            manager.cancel(MAINTENANCE_NOTICE);
+        postMaintenance(context, manager, upcoming, previous, upcomingLines, false);
+        if (canNotify(manager, OVERDUE)) {
+            postMaintenance(context, manager, overdue, previous, overdueLines, true);
+            upcoming.addAll(overdue);
         }
-        if (!active.equals(previous)) prefs.edit().putStringSet("activeMaintenance", active).apply();
+        if (!upcoming.equals(previous)) prefs.edit().putStringSet("activeMaintenance", upcoming).apply();
+    }
+
+    private static void postMaintenance(Context context, NotificationManager manager,
+                                        Set<String> active, Set<String> previous,
+                                        List<String> lines, boolean overdue) {
+        int id = overdue ? OVERDUE_NOTICE : MAINTENANCE_NOTICE;
+        if (active.isEmpty()) {
+            manager.cancel(id);
+            return;
+        }
+        if (previous.containsAll(active)) return;
+        Notification.InboxStyle details = new Notification.InboxStyle();
+        for (int i = 0; i < Math.min(lines.size(), 5); i++) details.addLine(lines.get(i));
+        String title = overdue
+            ? (lines.size() == 1 ? "Manutenção vencida" : lines.size() + " manutenções vencidas")
+            : (lines.size() == 1 ? "Manutenção vence em breve" : lines.size() + " manutenções vencem em breve");
+        Intent destination = new Intent(context, MainActivity.class);
+        manager.notify(id, notice(context, overdue ? OVERDUE : MAINTENANCE, id, destination)
+            .setColor(overdue ? 0xff9c303a : 0xff834416)
+            .setCategory(Notification.CATEGORY_REMINDER)
+            .setContentTitle(title).setContentText(lines.get(0)).setStyle(details).build());
     }
 }
