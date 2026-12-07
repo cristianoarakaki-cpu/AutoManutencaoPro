@@ -26,6 +26,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -49,6 +50,8 @@ public class GarageJobService extends JobService {
     private static final int UPDATE_NOTICE = 202;
     private static final int OVERDUE_NOTICE = 203;
     private static final long DAY = TimeUnit.DAYS.toMillis(1);
+    private static final long MAINTENANCE_INTERVAL = TimeUnit.HOURS.toMillis(12);
+    private static final long MAINTENANCE_FLEX = TimeUnit.HOURS.toMillis(2);
     private static final long REFRESH_INTERVAL = TimeUnit.HOURS.toMillis(12);
     private static final ExecutorService NETWORK = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -61,9 +64,10 @@ public class GarageJobService extends JobService {
     static void schedule(Context context) {
         JobScheduler scheduler = context.getSystemService(JobScheduler.class);
         ComponentName service = new ComponentName(context, GarageJobService.class);
-        if (scheduler.getPendingJob(MAINTENANCE_JOB) == null) {
+        JobInfo maintenance = scheduler.getPendingJob(MAINTENANCE_JOB);
+        if (maintenance == null || maintenance.getIntervalMillis() != MAINTENANCE_INTERVAL) {
             scheduler.schedule(new JobInfo.Builder(MAINTENANCE_JOB, service)
-                .setPeriodic(DAY).setPersisted(true).build());
+                .setPeriodic(MAINTENANCE_INTERVAL, MAINTENANCE_FLEX).setPersisted(true).build());
         }
         if (scheduler.getPendingJob(RELEASE_JOB) == null) {
             scheduler.schedule(new JobInfo.Builder(RELEASE_JOB, service)
@@ -196,12 +200,15 @@ public class GarageJobService extends JobService {
 
     private static NotificationManager notifications(Context context) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(new NotificationChannel(
-            MAINTENANCE, "Lembretes de manutenção", NotificationManager.IMPORTANCE_DEFAULT));
+        NotificationChannel maintenance = new NotificationChannel(
+            MAINTENANCE, "Lembretes de manutenção", NotificationManager.IMPORTANCE_DEFAULT);
+        maintenance.setShowBadge(true);
+        manager.createNotificationChannel(maintenance);
         NotificationChannel overdue = new NotificationChannel(
             OVERDUE, "Manutenções vencidas", NotificationManager.IMPORTANCE_HIGH);
         overdue.setDescription("Avisos de serviços que já atingiram o prazo ou o limite de quilometragem");
         overdue.enableVibration(true);
+        overdue.setShowBadge(true);
         manager.createNotificationChannel(overdue);
         manager.createNotificationChannel(new NotificationChannel(
             UPDATES, "Novas versões", NotificationManager.IMPORTANCE_DEFAULT));
@@ -265,15 +272,17 @@ public class GarageJobService extends JobService {
         }
         SharedPreferences prefs = state(context);
         Set<String> previous = prefs.getStringSet("activeMaintenance", java.util.Collections.emptySet());
-        postMaintenance(context, manager, upcoming, previous, upcomingLines, false);
+        String today = LocalDate.now().toString();
+        postMaintenance(context, manager, prefs, today, upcoming, previous, upcomingLines, false);
         if (canNotify(manager, OVERDUE)) {
-            postMaintenance(context, manager, overdue, previous, overdueLines, true);
+            postMaintenance(context, manager, prefs, today, overdue, previous, overdueLines, true);
             upcoming.addAll(overdue);
         }
         if (!upcoming.equals(previous)) prefs.edit().putStringSet("activeMaintenance", upcoming).apply();
     }
 
     private static void postMaintenance(Context context, NotificationManager manager,
+                                        SharedPreferences prefs, String today,
                                         Set<String> active, Set<String> previous,
                                         List<String> lines, boolean overdue) {
         int id = overdue ? OVERDUE_NOTICE : MAINTENANCE_NOTICE;
@@ -281,7 +290,8 @@ public class GarageJobService extends JobService {
             manager.cancel(id);
             return;
         }
-        if (previous.containsAll(active)) return;
+        String lastNotice = overdue ? "lastOverdueNoticeDate" : "lastUpcomingNoticeDate";
+        if (!shouldPostMaintenance(active, previous, today, prefs.getString(lastNotice, ""))) return;
         Notification.InboxStyle details = new Notification.InboxStyle();
         for (int i = 0; i < Math.min(lines.size(), 5); i++) details.addLine(lines.get(i));
         String title = overdue
@@ -291,6 +301,12 @@ public class GarageJobService extends JobService {
         manager.notify(id, notice(context, overdue ? OVERDUE : MAINTENANCE, id, destination)
             .setColor(overdue ? 0xff9c303a : 0xff834416)
             .setCategory(Notification.CATEGORY_REMINDER)
+            .setBadgeIconType(Notification.BADGE_ICON_SMALL).setNumber(lines.size())
             .setContentTitle(title).setContentText(lines.get(0)).setStyle(details).build());
+        prefs.edit().putString(lastNotice, today).apply();
+    }
+
+    static boolean shouldPostMaintenance(Set<String> active, Set<String> previous, String today, String lastNotice) {
+        return !active.isEmpty() && (!today.equals(lastNotice) || !previous.containsAll(active));
     }
 }

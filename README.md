@@ -25,7 +25,9 @@ Na ficha, use **Vencimentos** para consultar os próximos serviços e **Históri
 
 Na tela inicial do app, abra **Ajustes → Configurar notificações** e permita os avisos do Garagem em Dia. No Android 13 ou superior, a permissão precisa ser concedida antes de o app poder avisar. Na garagem, um cartão de destaque leva à ficha do veículo que exige atenção. No Android, o canal **Manutenções vencidas** tem prioridade alta, enquanto **Lembretes de manutenção** controla os avisos de rotina. Se você desligar **Lembretes de manutenção**, todos os lembretes de serviço ficam desativados. Os avisos de **Novas versões** têm um ajuste separado.
 
-O app verifica os vencimentos quando é aberto, após salvar alterações e periodicamente em segundo plano, em geral uma vez por dia. O Android pode adiar verificações em segundo plano. O aviso é enviado quando um serviço entra na faixa de até 30 dias ou 500 km, ou passa a estar vencido. O app usa a quilometragem cadastrada, que deve ser atualizada manualmente.
+O app verifica os vencimentos ao abrir, após salvar alterações e periodicamente em segundo plano. Enquanto houver manutenções vencidas ou na faixa de até 30 dias ou 500 km, o lembrete é renovado diariamente, mesmo após dispensar o aviso do dia anterior. Uma manutenção que entra nessa faixa ou passa a estar vencida pode gerar um novo aviso no mesmo dia. O Android define a hora de execução em segundo plano. O cálculo usa a quilometragem cadastrada no app.
+
+Com o indicador de notificações ativado no celular, o ícone do app mostra um ponto ou contador enquanto existir um aviso de manutenção ativo. O formato depende do iniciador do aparelho. O indicador pode desaparecer quando você dispensar o aviso e voltar quando houver uma notificação nova.
 
 ## Backup e restauração
 
