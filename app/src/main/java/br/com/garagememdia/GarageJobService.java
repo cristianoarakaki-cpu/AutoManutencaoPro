@@ -13,8 +13,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.service.notification.StatusBarNotification;
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -28,6 +30,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -291,19 +294,33 @@ public class GarageJobService extends JobService {
             return;
         }
         String lastNotice = overdue ? "lastOverdueNoticeDate" : "lastUpcomingNoticeDate";
-        if (!shouldPostMaintenance(active, previous, today, prefs.getString(lastNotice, ""))) return;
-        Notification.InboxStyle details = new Notification.InboxStyle();
-        for (int i = 0; i < Math.min(lines.size(), 5); i++) details.addLine(lines.get(i));
+        boolean newAlert = shouldPostMaintenance(active, previous, today, prefs.getString(lastNotice, ""));
+        CharSequence[] visibleLines = lines.subList(0, Math.min(lines.size(), 5)).toArray(new CharSequence[0]);
         String title = overdue
             ? (lines.size() == 1 ? "Manutenção vencida" : lines.size() + " manutenções vencidas")
             : (lines.size() == 1 ? "Manutenção vence em breve" : lines.size() + " manutenções vencem em breve");
+        if (!newAlert && !needsNoticeRefresh(manager, id, title, visibleLines)) return;
+        Notification.InboxStyle details = new Notification.InboxStyle();
+        for (CharSequence line : visibleLines) details.addLine(line);
         Intent destination = new Intent(context, MainActivity.class);
         manager.notify(id, notice(context, overdue ? OVERDUE : MAINTENANCE, id, destination)
+            .setOnlyAlertOnce(!newAlert)
             .setColor(overdue ? 0xff9c303a : 0xff834416)
             .setCategory(Notification.CATEGORY_REMINDER)
             .setBadgeIconType(Notification.BADGE_ICON_SMALL).setNumber(lines.size())
             .setContentTitle(title).setContentText(lines.get(0)).setStyle(details).build());
-        prefs.edit().putString(lastNotice, today).apply();
+        if (newAlert) prefs.edit().putString(lastNotice, today).apply();
+    }
+
+    private static boolean needsNoticeRefresh(NotificationManager manager, int id, String title,
+                                              CharSequence[] lines) {
+        for (StatusBarNotification notice : manager.getActiveNotifications()) {
+            if (notice.getId() != id) continue;
+            Bundle extras = notice.getNotification().extras;
+            return !title.contentEquals(extras.getCharSequence(Notification.EXTRA_TITLE, ""))
+                || !Arrays.equals(lines, extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES));
+        }
+        return false;
     }
 
     static boolean shouldPostMaintenance(Set<String> active, Set<String> previous, String today, String lastNotice) {

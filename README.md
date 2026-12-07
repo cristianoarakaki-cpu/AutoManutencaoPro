@@ -15,6 +15,8 @@ Aplicativo Android em português para controlar manutenções de carros, caminh�
 
 O histórico pode ser editado na tela de cada veículo. O vencimento é calculado com base no último registro de cada serviço, por data e quilometragem.
 
+Para apagar um serviço, abra **Ver manutenções**, localize o registro em **Histórico** ou **Vencimentos**, toque em **Excluir registro** e confirme. O painel recalcula os próximos vencimentos com base nos registros que ficaram.
+
 ## Foto do veículo
 
 Na garagem, abra **Ver manutenções** e toque em **Adicionar foto**. Escolha uma imagem no seletor do Android. A foto fica armazenada no próprio celular e aparece no cartão e na ficha do veículo. Use **Gerenciar foto** para trocar ou remover a imagem.

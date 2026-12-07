@@ -540,6 +540,7 @@ public class MainActivity extends Activity {
                     missingForecast = true;
                 }
             }
+            deleteRecordButton(card, item, service);
         }
         if (missingForecast) {
             label(content, "Para estimar vencimentos por uso, registre leituras do hodômetro com pelo menos 7 dias de intervalo.", 14, MUTED, false);
@@ -561,7 +562,41 @@ public class MainActivity extends Activity {
             }
             if (!service.optString("notes").isEmpty()) label(card, service.optString("notes"), 15, MUTED, false);
             button(card, "Editar registro", false, () -> serviceForm(item, service));
+            deleteRecordButton(card, item, service);
         }
+    }
+
+    private void deleteRecordButton(LinearLayout card, JSONObject vehicle, JSONObject service) {
+        Button delete = action("Excluir registro", false, () -> confirmRecordDeletion(vehicle, service));
+        delete.setTextColor(RED);
+        delete.setBackground(new RippleDrawable(ColorStateList.valueOf(0x229c303a),
+            background(0xfffae8ea, 12), null));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = dp(5);
+        params.bottomMargin = dp(5);
+        card.addView(delete, params);
+    }
+
+    private void confirmRecordDeletion(JSONObject vehicle, JSONObject service) {
+        String name = service.optString("name");
+        String date = LocalDate.parse(service.optString("date")).format(DATE);
+        confirmDelete("Excluir registro?", "O registro de " + name + " de " + date
+            + " será removido do histórico de " + vehicle.optString("name") + ".", () -> {
+                if (removeRecord(vehicle, service)) {
+                    Toast.makeText(this, "Registro excluído.", Toast.LENGTH_SHORT).show();
+                }
+            });
+    }
+
+    static boolean removeRecord(JSONObject vehicle, JSONObject service) {
+        JSONArray records = vehicle.optJSONArray("records");
+        for (int i = 0; i < records.length(); i++) {
+            if (records.optJSONObject(i) == service) {
+                records.remove(i);
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean showPhoto(LinearLayout parent, JSONObject item, int height, boolean thumbnail) {
@@ -990,7 +1025,6 @@ public class MainActivity extends Activity {
             item.put("odometer", Math.max(item.optLong("odometer"), mileage));
             if (existing == null) records.put(service);
             historyVisible = true;
-        }, existing == null ? null : () -> confirmDelete("Excluir manutenção?", "Este registro será removido do histórico.",
-            () -> records.remove(indexOf(records, service))));
+        }, existing == null ? null : () -> confirmRecordDeletion(item, service));
     }
 }
