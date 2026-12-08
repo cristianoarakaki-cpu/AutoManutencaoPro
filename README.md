@@ -31,7 +31,7 @@ Na tela inicial do app, abra **Ajustes → Configurar notificações** e permita
 
 O app verifica os vencimentos ao abrir, após salvar alterações e periodicamente em segundo plano. Enquanto houver manutenções vencidas ou na faixa de até 30 dias ou 500 km, o lembrete é renovado diariamente, mesmo após dispensar o aviso do dia anterior. Uma manutenção que entra nessa faixa ou passa a estar vencida pode gerar um novo aviso no mesmo dia. O Android define a hora de execução em segundo plano. O cálculo usa a quilometragem cadastrada no app.
 
-Com o indicador de notificações ativado no celular, o ícone do app mostra um ponto ou contador enquanto existir um aviso de manutenção ativo. O formato depende do iniciador do aparelho. O indicador pode desaparecer quando você dispensar o aviso e voltar quando houver uma notificação nova.
+Com o indicador de notificações ativado no celular, o ícone do app mostra um ponto ou contador enquanto existir um aviso de manutenção ativo. O formato depende do iniciador do aparelho. Abrir o aviso mantém a notificação ativa. Se o aparelho permitir dispensá-la, o app a repõe sem som na próxima checagem enquanto houver pendência. Em **Ajustes → Configurar notificações**, confira se há um lembrete ativo com indicador habilitado e abra os ajustes do Android.
 
 ## Backup e restauração
 

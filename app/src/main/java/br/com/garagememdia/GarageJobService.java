@@ -303,12 +303,16 @@ public class GarageJobService extends JobService {
         Notification.InboxStyle details = new Notification.InboxStyle();
         for (CharSequence line : visibleLines) details.addLine(line);
         Intent destination = new Intent(context, MainActivity.class);
-        manager.notify(id, notice(context, overdue ? OVERDUE : MAINTENANCE, id, destination)
-            .setOnlyAlertOnce(!newAlert)
+        Notification.Builder reminder = notice(context, overdue ? OVERDUE : MAINTENANCE, id, destination)
+            .setAutoCancel(false).setOngoing(true).setOnlyAlertOnce(!newAlert)
             .setColor(overdue ? 0xff9c303a : 0xff834416)
             .setCategory(Notification.CATEGORY_REMINDER)
             .setBadgeIconType(Notification.BADGE_ICON_SMALL).setNumber(lines.size())
-            .setContentTitle(title).setContentText(lines.get(0)).setStyle(details).build());
+            .setContentTitle(title).setContentText(lines.get(0)).setStyle(details);
+        if (!newAlert) {
+            reminder.setGroup("maintenance-" + id).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY);
+        }
+        manager.notify(id, reminder.build());
         if (newAlert) prefs.edit().putString(lastNotice, today).apply();
     }
 
@@ -316,11 +320,31 @@ public class GarageJobService extends JobService {
                                               CharSequence[] lines) {
         for (StatusBarNotification notice : manager.getActiveNotifications()) {
             if (notice.getId() != id) continue;
-            Bundle extras = notice.getNotification().extras;
-            return !title.contentEquals(extras.getCharSequence(Notification.EXTRA_TITLE, ""))
+            Notification notification = notice.getNotification();
+            Bundle extras = notification.extras;
+            return (notification.flags & Notification.FLAG_ONGOING_EVENT) == 0
+                || !title.contentEquals(extras.getCharSequence(Notification.EXTRA_TITLE, ""))
                 || !Arrays.equals(lines, extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES));
         }
-        return false;
+        return true;
+    }
+
+    static String badgeStatus(Context context) {
+        NotificationManager manager = notifications(context);
+        if (!canNotify(manager, MAINTENANCE)) {
+            return "Os lembretes de manutenção estão desativados no Android.";
+        }
+        boolean active = false;
+        for (StatusBarNotification item : manager.getActiveNotifications()) {
+            if (item.getId() != MAINTENANCE_NOTICE && item.getId() != OVERDUE_NOTICE) continue;
+            active = true;
+            NotificationChannel channel = manager.getNotificationChannel(item.getNotification().getChannelId());
+            if (channel != null && channel.canShowBadge()) {
+                return "Há um lembrete ativo com indicador habilitado. A tela inicial do celular decide se mostra ponto ou número.";
+            }
+        }
+        return active ? "Há lembrete ativo, mas os indicadores dos canais ativos estão desativados no Android."
+            : "Nenhum lembrete de manutenção está ativo agora. Confira os canais de manutenção nos ajustes do Android.";
     }
 
     static boolean shouldPostMaintenance(Set<String> active, Set<String> previous, String today, String lastNotice) {

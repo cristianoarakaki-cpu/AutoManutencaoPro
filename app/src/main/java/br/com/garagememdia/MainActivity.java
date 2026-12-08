@@ -128,6 +128,16 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void showNotificationSettings() {
+        GarageJobService.checkMaintenance(this, vehicles);
+        new AlertDialog.Builder(this).setTitle("Notificações e indicador no ícone")
+            .setMessage(GarageJobService.badgeStatus(this)
+                + "\n\nPara ver o sinal no ícone, ative também os indicadores de notificações na tela inicial, se essa opção existir no seu aparelho.")
+            .setNegativeButton("Fechar", null)
+            .setPositiveButton("Abrir ajustes do Android", (dialog, which) -> configureNotifications())
+            .show();
+    }
+
     private void configureNotifications() {
         if (Build.VERSION.SDK_INT >= 33
             && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -318,7 +328,7 @@ public class MainActivity extends Activity {
                 menu.getMenu().add(0, 2, 1, "Atualizações do app");
                 menu.getMenu().add(0, 3, 2, "Backup e restauração");
                 menu.setOnMenuItemClickListener(option -> {
-                    if (option.getItemId() == 1) configureNotifications();
+                    if (option.getItemId() == 1) showNotificationSettings();
                     else if (option.getItemId() == 2) showUpdateSettings();
                     else showBackup();
                     return true;
