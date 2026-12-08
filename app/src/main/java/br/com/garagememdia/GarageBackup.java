@@ -197,6 +197,24 @@ final class GarageBackup {
             if (service.has("intervalMonths")) number(service, "intervalMonths", Recurrence.MAX_MONTHS);
             if (service.has("intervalKm")) number(service, "intervalKm", Recurrence.MAX_KM);
         }
+        if (vehicle.has("quotes")) {
+            JSONArray quotes = vehicle.getJSONArray("quotes");
+            for (int i = 0; i < quotes.length(); i++) {
+                JSONObject quote = quotes.getJSONObject(i);
+                for (String field : new String[]{"shop", "service", "region", "includes"}) {
+                    if (quote.getString(field).trim().isEmpty()) throw new IOException("Orçamento inválido");
+                }
+                LocalDate.parse(quote.getString("date"));
+                long cents = quote.getLong("cents");
+                if (cents <= 0 || cents > 99_999_999_999L) throw new IOException("Valor de orçamento inválido");
+                if (quote.has("rating") || quote.has("reviews")) {
+                    double rating = quote.getDouble("rating");
+                    if (!(rating >= 1 && rating <= 5) || number(quote, "reviews", 99_999_999L) == 0) {
+                        throw new IOException("Avaliação de oficina inválida");
+                    }
+                }
+            }
+        }
     }
 
     private static long number(JSONObject data, String field, long max) throws IOException, JSONException {

@@ -47,6 +47,12 @@ Na ficha do veículo, toque em **Atualizar hodômetro** e registre a leitura atu
 
 A projeção muda conforme o ritmo de uso. Os avisos de vencimento continuam usando a data programada e o hodômetro registrado.
 
+## Cotar serviços
+
+Na ficha do veículo, abra **Orçamentos**, ou toque em **Cotar serviço** em um vencimento para preencher o nome do serviço. Informe cidade, bairro ou CEP. **Buscar oficinas no Maps** abre a busca do Google Maps. **Pedir orçamento no WhatsApp** abre uma mensagem para você revisar e enviar ao número da oficina.
+
+Registre o valor total, os itens incluídos e, se desejar, a nota e o número de avaliações que encontrou. **Mais em conta** ordena pelo total. **Mais bem avaliadas** considera a nota e a quantidade de avaliações. **Melhor custo-benefício** ordena pelo preço entre oficinas com nota de pelo menos 4,0 e 10 avaliações. Os preços e as notas comparados são os que você registrou. Os orçamentos ficam no celular e acompanham o backup da garagem.
+
 ## Atualizações pelo GitHub
 
 Na tela inicial, abra **Ajustes → Atualizações do app**. Ative **Atualização automática** para baixar um novo APK em segundo plano quando o app encontrar uma versão estável mais recente. A opção começa desativada, e a checagem de versões continua disponível mesmo com ela desligada.

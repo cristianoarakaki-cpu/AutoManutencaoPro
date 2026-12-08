@@ -17,9 +17,12 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Build;
 import android.provider.Settings;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -473,6 +476,7 @@ public class MainActivity extends Activity {
         label(hero, km(item.optLong("odometer")) + plateSuffix(item), 17, 0xffdbeeea, false);
         button(content, "Registrar manutenção", true, () -> serviceForm(item, null));
         button(content, "Atualizar hodômetro", false, () -> updateOdometer(item));
+        button(content, "Orçamentos", false, () -> showQuotes(item, ""));
         LinearLayout tools = new LinearLayout(this);
         tools.setBaselineAligned(false);
         content.addView(tools);
@@ -552,10 +556,170 @@ public class MainActivity extends Activity {
                     missingForecast = true;
                 }
             }
+            button(card, "Cotar serviço", false, () -> showQuotes(item, service.optString("name")));
             deleteRecordButton(card, item, service);
         }
         if (missingForecast) {
             label(content, "Para estimar vencimentos por uso, registre leituras do hodômetro com pelo menos 7 dias de intervalo.", 14, MUTED, false);
+        }
+    }
+
+    private void showQuotes(JSONObject vehicle, String initialService) {
+        LinearLayout form = fields();
+        EditText service = input(form, "Serviço", initialService, InputType.TYPE_CLASS_TEXT);
+        EditText region = input(form, "Cidade, bairro ou CEP", storage.getString("quoteRegion", ""), InputType.TYPE_CLASS_TEXT);
+        String[] orders = {"Mais em conta", "Mais bem avaliadas", "Melhor custo-benefício"};
+        Spinner order = choice(form, "Ordenar e filtrar", orders, orders[0]);
+        Button find = action("Buscar oficinas no Maps", true, () -> {
+            String place = value(region);
+            if (place.isEmpty()) {
+                region.setError("Informe a cidade, o bairro ou o CEP.");
+                return;
+            }
+            String query = "oficina " + vehicle.optString("type") + " " + value(service) + " em " + place;
+            Uri url = Uri.parse("https://www.google.com/maps/search/").buildUpon()
+                .appendQueryParameter("api", "1").appendQueryParameter("query", query).build();
+            storage.edit().putString("quoteRegion", place).apply();
+            openQuoteLink(url);
+        });
+        form.addView(find);
+        button(form, "Pedir orçamento no WhatsApp", false, () -> requestQuote(vehicle, value(service)));
+        LinearLayout results = column();
+        Runnable refresh = () -> renderQuotes(results, vehicle, value(service), value(region), order.getSelectedItemPosition());
+        button(form, "Registrar proposta recebida", false,
+            () -> quoteForm(vehicle, null, value(service), value(region), refresh));
+        heading(form, "Orçamentos registrados", 19);
+        form.addView(results);
+        TextWatcher filter = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) { refresh.run(); }
+            @Override public void afterTextChanged(Editable text) {}
+        };
+        service.addTextChangedListener(filter);
+        region.addTextChangedListener(filter);
+        order.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) { refresh.run(); }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        refresh.run();
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(form);
+        new AlertDialog.Builder(this).setTitle("Orçamentos • " + vehicle.optString("name"))
+            .setView(scroll).setNegativeButton("Fechar", null).show();
+    }
+
+    private void renderQuotes(LinearLayout container, JSONObject vehicle, String service, String region, int order) {
+        container.removeAllViews();
+        List<JSONObject> matches = QuoteComparison.results(vehicle.optJSONArray("quotes"), service, region, order);
+        if (order == QuoteComparison.BEST_VALUE) {
+            label(container, "Nota mínima 4,0 e pelo menos 10 avaliações. O menor preço aparece primeiro.", 14, MUTED, false);
+        } else if (order == QuoteComparison.TOP_RATED) {
+            label(container, "Mostra propostas com nota e quantidade de avaliações registradas.", 14, MUTED, false);
+        }
+        if (matches.isEmpty()) {
+            label(container, "Nenhuma proposta para os filtros atuais.", 15, MUTED, false);
+            return;
+        }
+        for (JSONObject quote : matches) {
+            LinearLayout card = panel(container, PAPER);
+            heading(card, quote.optString("shop"), 17);
+            label(card, String.format(BR, "R$ %,.2f", quote.optLong("cents") / 100.0), 20, GREEN, true);
+            label(card, quote.optString("service") + " • " + quote.optString("region"), 14, MUTED, false);
+            label(card, "Inclui: " + quote.optString("includes"), 14, INK, false);
+            if (quote.has("rating")) {
+                label(card, String.format(BR, "Nota %.1f de 5 • %d avaliações",
+                    quote.optDouble("rating"), quote.optInt("reviews")), 14, MUTED, false);
+            }
+            label(card, "Registrado em " + LocalDate.parse(quote.optString("date")).format(DATE), 13, MUTED, false);
+            button(card, "Editar proposta", false, () -> quoteForm(vehicle, quote, "", "",
+                () -> renderQuotes(container, vehicle, service, region, order)));
+        }
+    }
+
+    private void quoteForm(JSONObject vehicle, JSONObject existing, String serviceText, String regionText, Runnable refresh) {
+        JSONObject quote = existing == null ? new JSONObject() : existing;
+        LinearLayout form = fields();
+        EditText shop = input(form, "Nome da oficina", quote.optString("shop"), InputType.TYPE_CLASS_TEXT);
+        EditText service = input(form, "Serviço", quote.optString("service", serviceText), InputType.TYPE_CLASS_TEXT);
+        EditText region = input(form, "Cidade, bairro ou CEP", quote.optString("region", regionText), InputType.TYPE_CLASS_TEXT);
+        EditText amount = input(form, "Valor total em R$",
+            existing == null ? "" : String.format(BR, "%.2f", quote.optLong("cents") / 100.0),
+            InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        EditText includes = input(form, "O que está incluído (peças, mão de obra e garantia)", quote.optString("includes"),
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        EditText stars = input(form, "Nota de 1 a 5 (opcional)", quote.has("rating") ? quote.optString("rating").replace('.', ',') : "",
+            InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        EditText count = input(form, "Quantidade de avaliações (opcional)", quote.optString("reviews"), InputType.TYPE_CLASS_NUMBER);
+
+        dialog(existing == null ? "Registrar orçamento" : "Editar orçamento", form, () -> {
+            String shopName = required(shop, "Informe o nome da oficina.");
+            String serviceName = required(service, "Informe o serviço orçado.");
+            String place = required(region, "Informe a cidade, o bairro ou o CEP.");
+            long cents = QuoteComparison.totalInCents(value(amount));
+            String coverage = required(includes, "Informe o que o preço inclui.");
+            String rating = value(stars).replace(',', '.');
+            String reviews = value(count);
+            if (!rating.isEmpty() || !reviews.isEmpty()) {
+                if (!rating.matches("[1-5]([.][0-9])?") || Double.parseDouble(rating) > 5
+                    || !reviews.matches("[0-9]{1,8}") || Integer.parseInt(reviews) == 0) {
+                    throw new IllegalArgumentException("Informe a nota de 1 a 5 e a quantidade de avaliações.");
+                }
+            }
+            JSONArray quotes = vehicle.optJSONArray("quotes");
+            if (quotes == null) {
+                quotes = new JSONArray();
+                vehicle.put("quotes", quotes);
+            }
+            quote.put("shop", shopName).put("service", serviceName).put("region", place)
+                .put("cents", cents).put("includes", coverage)
+                .put("rating", rating.isEmpty() ? null : Double.valueOf(rating))
+                .put("reviews", reviews.isEmpty() ? null : Integer.valueOf(reviews));
+            if (existing == null) {
+                quote.put("date", LocalDate.now().toString());
+                quotes.put(quote);
+            }
+            storage.edit().putString("quoteRegion", place).apply();
+            refresh.run();
+        }, existing == null ? null : () -> confirmDelete("Excluir proposta?", "O orçamento dessa oficina será removido.", () -> {
+            JSONArray quotes = vehicle.optJSONArray("quotes");
+            int index = indexOf(quotes, existing);
+            if (index < 0) return;
+            quotes.remove(index);
+            persist();
+            refresh.run();
+        }));
+    }
+
+    private void requestQuote(JSONObject vehicle, String service) {
+        LinearLayout form = fields();
+        EditText phone = input(form, "Telefone da oficina com DDI e DDD", "", InputType.TYPE_CLASS_PHONE);
+        EditText description = input(form, "Serviço", service, InputType.TYPE_CLASS_TEXT);
+        android.app.AlertDialog request = new AlertDialog.Builder(this).setTitle("Pedir orçamento")
+            .setView(form).setNegativeButton("Cancelar", null).setPositiveButton("Abrir WhatsApp", null).create();
+        request.setOnShowListener(event -> request.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            try {
+                String number = QuoteComparison.whatsappNumber(value(phone));
+                String serviceName = required(description, "Informe o serviço que deseja orçar.");
+                String message = "Olá! Gostaria de um orçamento para " + serviceName + " em um "
+                    + vehicle.optString("name") + ". Qual o preço total com peças e mão de obra? "
+                    + "O que está incluído, qual a garantia e qual o prazo?";
+                Uri url = Uri.parse("https://wa.me/").buildUpon().appendPath(number)
+                    .appendQueryParameter("text", message).build();
+                openQuoteLink(url);
+                request.dismiss();
+            } catch (IllegalArgumentException error) {
+                Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        }));
+        request.show();
+    }
+
+    private void openQuoteLink(Uri url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, url));
+        } catch (ActivityNotFoundException error) {
+            Toast.makeText(this, "Nenhum app disponível para abrir o link.", Toast.LENGTH_LONG).show();
         }
     }
 
