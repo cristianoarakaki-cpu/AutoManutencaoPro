@@ -5,6 +5,8 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
@@ -662,19 +664,14 @@ public class MainActivity extends Activity {
         EditText region = input(form, "Cidade, bairro ou CEP", storage.getString("quoteRegion", ""), InputType.TYPE_CLASS_TEXT);
         String[] orders = {"Mais em conta", "Mais bem avaliadas", "Melhor custo-benefício"};
         Spinner order = choice(form, "Ordenar e filtrar", orders, orders[0]);
-        Button find = action("Buscar oficinas no Maps", true, () -> {
-            String place = value(region);
-            if (place.isEmpty()) {
-                region.setError("Informe a cidade, o bairro ou o CEP.");
-                return;
-            }
-            String query = "oficina " + vehicle.optString("type") + " " + value(service) + " em " + place;
-            Uri url = Uri.parse("https://www.google.com/maps/search/").buildUpon()
-                .appendQueryParameter("api", "1").appendQueryParameter("query", query).build();
-            storage.edit().putString("quoteRegion", place).apply();
-            openQuoteLink(url);
+        button(form, "Pergunte ao Maps", true, () -> {
+            String place = quoteRegion(region);
+            if (place != null) showMapsQuestion(vehicle.optString("type"), value(service), place);
         });
-        form.addView(find);
+        button(form, "Buscar oficinas no Maps", false, () -> {
+            String place = quoteRegion(region);
+            if (place != null) openQuoteLink(mapsSearch(vehicle.optString("type"), value(service), place));
+        });
         button(form, "Pedir orçamento no WhatsApp", false, () -> requestQuote(vehicle, value(service)));
         LinearLayout results = column();
         Runnable refresh = () -> renderQuotes(results, vehicle, value(service), value(region), order.getSelectedItemPosition());
@@ -699,6 +696,43 @@ public class MainActivity extends Activity {
         scroll.addView(form);
         new AlertDialog.Builder(this).setTitle("Orçamentos • " + vehicle.optString("name"))
             .setView(scroll).setNegativeButton("Fechar", null).show();
+    }
+
+    private String quoteRegion(EditText region) {
+        String place = value(region);
+        if (place.isEmpty()) {
+            region.setError("Informe a cidade, o bairro ou o CEP.");
+            return null;
+        }
+        storage.edit().putString("quoteRegion", place).apply();
+        return place;
+    }
+
+    private Uri mapsSearch(String type, String service, String region) {
+        return Uri.parse("https://www.google.com/maps/search/").buildUpon()
+            .appendQueryParameter("api", "1")
+            .appendQueryParameter("query", MapsQuotes.searchQuery(type, service, region)).build();
+    }
+
+    private void showMapsQuestion(String type, String service, String region) {
+        String question = MapsQuotes.question(type, service, region);
+        new AlertDialog.Builder(this).setTitle("Pergunte ao Maps")
+            .setMessage(question + "\n\nNo Google Maps, toque em «Pergunte ao Maps» e cole a pergunta.")
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Copiar e abrir Maps", (dialog, which) -> {
+                getSystemService(ClipboardManager.class).setPrimaryClip(
+                    ClipData.newPlainText("Pergunta sobre oficinas", question));
+                Intent maps = getPackageManager().getLaunchIntentForPackage(MapsQuotes.PACKAGE);
+                if (maps != null) {
+                    try {
+                        startActivity(maps);
+                        return;
+                    } catch (ActivityNotFoundException error) {
+                        // The Maps app may have been disabled after the package lookup.
+                    }
+                }
+                openQuoteLink(mapsSearch(type, service, region));
+            }).show();
     }
 
     private void renderQuotes(LinearLayout container, JSONObject vehicle, String service, String region, int order) {

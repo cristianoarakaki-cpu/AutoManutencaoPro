@@ -51,7 +51,7 @@ A projeção muda conforme o ritmo de uso. Os avisos de vencimento continuam usa
 
 ## Cotar serviços
 
-Na ficha do veículo, abra **Orçamentos**, ou toque em **Cotar serviço** em um vencimento para preencher o nome do serviço. Informe cidade, bairro ou CEP. **Buscar oficinas no Maps** abre a busca do Google Maps. **Pedir orçamento no WhatsApp** abre uma mensagem para você revisar e enviar ao número da oficina.
+Na ficha do veículo, abra **Orçamentos**, ou toque em **Cotar serviço** em um vencimento para preencher o nome do serviço. Informe cidade, bairro ou CEP. **Pergunte ao Maps** monta a pergunta, copia o texto e abre o Google Maps. Se a função estiver disponível na sua conta, toque nela e cole a pergunta. **Buscar oficinas no Maps** abre uma pesquisa por categoria de oficina e região, com o CEP formatado. **Pedir orçamento no WhatsApp** abre uma mensagem para você revisar e enviar ao número da oficina.
 
 Registre o valor total, os itens incluídos e, se desejar, a nota e o número de avaliações que encontrou. **Mais em conta** ordena pelo total. **Mais bem avaliadas** considera a nota e a quantidade de avaliações. **Melhor custo-benefício** ordena pelo preço entre oficinas com nota de pelo menos 4,0 e 10 avaliações. Os preços e as notas comparados são os que você registrou. Os orçamentos ficam no celular e acompanham o backup da garagem.
 
