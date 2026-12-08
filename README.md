@@ -19,6 +19,8 @@ Para apagar um serviço, abra **Ver manutenções**, localize o registro em **Hi
 
 Para excluir um veículo, abra **Ver manutenções → Opções → Excluir veículo** e confirme. A exclusão remove a foto e o histórico desse veículo.
 
+Quando passar da data, ou quando o hodômetro atingir o limite, o serviço aparece em **Ver pendências vencidas** na garagem. O app mostra os dias de atraso ou a quilometragem acima do limite. Use **Registrar serviço realizado** quando a manutenção for feita. A pendência anterior é substituída pelo próximo prazo, se houver, e o serviço antigo permanece no histórico.
+
 ## Foto do veículo
 
 Na garagem, abra **Ver manutenções** e toque em **Adicionar foto**. Escolha uma imagem no seletor do Android. A foto fica armazenada no próprio celular e aparece no cartão e na ficha do veículo. Use **Gerenciar foto** para trocar ou remover a imagem.

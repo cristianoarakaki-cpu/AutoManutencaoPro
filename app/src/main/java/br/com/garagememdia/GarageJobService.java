@@ -302,7 +302,7 @@ public class GarageJobService extends JobService {
         if (!newAlert && !needsNoticeRefresh(manager, id, title, visibleLines)) return;
         Notification.InboxStyle details = new Notification.InboxStyle();
         for (CharSequence line : visibleLines) details.addLine(line);
-        Intent destination = new Intent(context, MainActivity.class);
+        Intent destination = new Intent(context, MainActivity.class).putExtra(MainActivity.SHOW_OVERDUE, overdue);
         Notification.Builder reminder = notice(context, overdue ? OVERDUE : MAINTENANCE, id, destination)
             .setAutoCancel(false).setOngoing(true).setOnlyAlertOnce(!newAlert)
             .setColor(overdue ? 0xff9c303a : 0xff834416)

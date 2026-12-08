@@ -42,6 +42,7 @@ import org.json.JSONObject;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -49,6 +50,7 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
     static final String SHOW_UPDATES = "showUpdates";
+    static final String SHOW_OVERDUE = "showOverdue";
     private static final int DARK = 0xff152b30;
     private static final int GREEN = 0xff12644f;
     private static final int INK = 0xff142b30;
@@ -74,6 +76,8 @@ public class MainActivity extends Activity {
     private JSONObject selected;
     private LinearLayout content;
     private boolean historyVisible;
+    private boolean overdueVisible;
+    private LocalDate renderedDate;
     private String photoVehicle;
 
     @Override
@@ -98,6 +102,7 @@ public class MainActivity extends Activity {
         selected = vehicles.optJSONObject(index);
         if (saved != null) {
             historyVisible = saved.getBoolean("history");
+            overdueVisible = saved.getBoolean("overdue");
             photoVehicle = saved.getString("photoVehicle");
         }
         render();
@@ -113,6 +118,14 @@ public class MainActivity extends Activity {
         }
         GarageJobService.checkMaintenance(this, vehicles);
         GarageJobService.showUpdate(this);
+        if (getIntent().getBooleanExtra(SHOW_OVERDUE, false)) {
+            getIntent().removeExtra(SHOW_OVERDUE);
+            selected = null;
+            overdueVisible = true;
+            render();
+        } else if (!LocalDate.now().equals(renderedDate)) {
+            render();
+        }
         if (getIntent().getBooleanExtra(SHOW_UPDATES, false)) {
             getIntent().removeExtra(SHOW_UPDATES);
             showUpdateSettings();
@@ -217,6 +230,7 @@ public class MainActivity extends Activity {
         super.onSaveInstanceState(state);
         state.putInt("vehicle", indexOf(vehicles, selected));
         state.putBoolean("history", historyVisible);
+        state.putBoolean("overdue", overdueVisible);
         state.putString("photoVehicle", photoVehicle);
     }
 
@@ -225,6 +239,9 @@ public class MainActivity extends Activity {
         if (selected != null) {
             selected = null;
             historyVisible = false;
+            render();
+        } else if (overdueVisible) {
+            overdueVisible = false;
             render();
         } else {
             super.onBackPressed();
@@ -302,13 +319,14 @@ public class MainActivity extends Activity {
     }
 
     private void render() {
+        renderedDate = LocalDate.now();
         LinearLayout root = column();
         root.setBackgroundColor(PAPER);
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
         toolbar.setPadding(dp(16), dp(5), dp(16), dp(5));
         toolbar.setBackgroundColor(Color.WHITE);
-        if (selected != null) {
+        if (selected != null || overdueVisible) {
             Button back = action("Voltar", false, this::onBackPressed);
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
             params.rightMargin = dp(12);
@@ -364,7 +382,9 @@ public class MainActivity extends Activity {
         scroll.addView(frame);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
-        if (selected == null) garage(); else vehicle();
+        if (selected != null) vehicle();
+        else if (overdueVisible) overdue();
+        else garage();
     }
 
     private void garage() {
@@ -403,11 +423,18 @@ public class MainActivity extends Activity {
                 : (upcoming == 1 ? "1 manutenção vence em breve" : upcoming + " manutenções vencem em breve");
             label(alert, title, 19, highest == 2 ? RED : AMBER, true);
             label(alert, destination.optString("name") + " • " + priorityService.optString("name"), 15, INK, false);
-            button(alert, "Ver manutenção", false, () -> {
-                selected = destination;
-                historyVisible = false;
-                render();
-            });
+            if (highest == 2) {
+                button(alert, "Ver pendências vencidas", false, () -> {
+                    overdueVisible = true;
+                    render();
+                });
+            } else {
+                button(alert, "Ver manutenção", false, () -> {
+                    selected = destination;
+                    historyVisible = false;
+                    render();
+                });
+            }
         }
         button(content, "Cadastrar veículo", true, () -> vehicleForm(null));
         heading(content, "Veículos (" + vehicles.length() + ")", 22);
@@ -443,6 +470,54 @@ public class MainActivity extends Activity {
                 historyVisible = false;
                 render();
             });
+        }
+    }
+
+    private void overdue() {
+        heading(content, "Pendências vencidas", 25);
+        LocalDate today = LocalDate.now();
+        boolean found = false;
+        for (int i = 0; i < vehicles.length(); i++) {
+            JSONObject item = vehicles.optJSONObject(i);
+            boolean named = false;
+            for (JSONObject service : currentSchedules(item)) {
+                if (severity(item, service, today) != 2) continue;
+                if (!named) {
+                    heading(content, item.optString("name"), 18);
+                    named = true;
+                    found = true;
+                }
+                LinearLayout card = panel(content, alertFill(2));
+                heading(card, service.optString("name"), 18);
+                overdueDetails(card, item, service, today);
+                button(card, "Registrar serviço realizado", true, () -> serviceForm(item, null, service));
+                button(card, "Ver veículo", false, () -> {
+                    selected = item;
+                    historyVisible = false;
+                    render();
+                });
+            }
+        }
+        if (!found) {
+            label(panel(content, Color.WHITE), "Nenhuma manutenção vencida.", 15, MUTED, false);
+        }
+    }
+
+    private void overdueDetails(LinearLayout card, JSONObject item, JSONObject service, LocalDate today) {
+        String date = service.optString("nextDate");
+        if (!date.isEmpty()) {
+            LocalDate deadline = LocalDate.parse(date);
+            long days = ChronoUnit.DAYS.between(deadline, today);
+            if (days > 0) {
+                String age = days == 1 ? "1 dia de atraso" : days + " dias de atraso";
+                label(card, "Venceu em " + deadline.format(DATE) + " • " + age, 15, RED, true);
+            }
+        }
+        if (service.has("nextKm")) {
+            long exceeded = item.optLong("odometer") - service.optLong("nextKm");
+            if (exceeded >= 0) {
+                label(card, exceeded == 0 ? "Limite do hodômetro atingido" : km(exceeded) + " acima do limite", 15, RED, true);
+            }
         }
     }
 
@@ -542,13 +617,17 @@ public class MainActivity extends Activity {
         if (schedules.isEmpty()) {
             label(panel(content, Color.WHITE), "Ao registrar um serviço, informe a próxima data ou quilometragem.", 15, MUTED, false);
         }
+        LocalDate today = LocalDate.now();
         boolean missingForecast = false;
         for (JSONObject service : schedules) {
             int level = severity(item, service);
             LinearLayout card = panel(content, alertFill(level));
-            badge(card, level == 2 ? "Vencida" : level == 1 ? "Vence em breve" : "Em dia", level);
-            heading(card, service.optString("name"), 18);
             String date = service.optString("nextDate");
+            String status = level == 2 ? "Vencida" : date.equals(today.toString()) ? "Vence hoje"
+                : level == 1 ? "Vence em breve" : "Em dia";
+            badge(card, status, level);
+            heading(card, service.optString("name"), 18);
+            if (level == 2) overdueDetails(card, item, service, today);
             if (!date.isEmpty()) label(card, "Data limite  " + LocalDate.parse(date).format(DATE), 15, MUTED, false);
             if (service.has("nextKm")) {
                 long limit = service.optLong("nextKm");
@@ -565,6 +644,9 @@ public class MainActivity extends Activity {
                 } else if (limit > item.optLong("odometer") && level != 2) {
                     missingForecast = true;
                 }
+            }
+            if (level == 2) {
+                button(card, "Registrar serviço realizado", true, () -> serviceForm(item, null, service));
             }
             button(card, "Cotar serviço", false, () -> showQuotes(item, service.optString("name")));
             deleteRecordButton(card, item, service);
@@ -946,12 +1028,15 @@ public class MainActivity extends Activity {
     }
 
     static int severity(JSONObject item, JSONObject service) {
+        return severity(item, service, LocalDate.now());
+    }
+
+    static int severity(JSONObject item, JSONObject service, LocalDate today) {
         long remaining = service.has("nextKm")
             ? service.optLong("nextKm") - item.optLong("odometer") : Long.MAX_VALUE;
-        LocalDate today = LocalDate.now();
         String value = service.optString("nextDate");
         LocalDate deadline = value.isEmpty() ? LocalDate.MAX : LocalDate.parse(value);
-        if (remaining <= 0 || !deadline.isAfter(today)) return 2;
+        if (remaining <= 0 || deadline.isBefore(today)) return 2;
         if (remaining <= 500 || !deadline.isAfter(today.plusDays(30))) return 1;
         return 0;
     }
@@ -1156,11 +1241,20 @@ public class MainActivity extends Activity {
     }
 
     private void serviceForm(JSONObject item, JSONObject existing) {
+        serviceForm(item, existing, null);
+    }
+
+    private void serviceForm(JSONObject item, JSONObject existing, JSONObject previousService) {
         JSONObject service = existing == null ? new JSONObject() : existing;
         JSONArray records = item.optJSONArray("records");
         LinearLayout form = fields();
-        Spinner category = choice(form, "Serviço", SERVICES, service.optString("category"));
-        EditText custom = input(form, "Nome para outro serviço", service.optString("custom"), InputType.TYPE_CLASS_TEXT);
+        JSONObject initial = previousService == null ? service : previousService;
+        String initialCategory = initial.optString("category", initial.optString("name"));
+        boolean known = initialCategory.isEmpty() || java.util.Arrays.asList(SERVICES).contains(initialCategory);
+        Spinner category = choice(form, "Serviço", SERVICES, known ? initialCategory : SERVICES[SERVICES.length - 1]);
+        EditText custom = input(form, "Nome para outro serviço",
+            known ? initial.optString("custom", initial.optString("name")) : initial.optString("name"),
+            InputType.TYPE_CLASS_TEXT);
         category.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(android.widget.AdapterView<?> parent, View view, int position, long id) {
